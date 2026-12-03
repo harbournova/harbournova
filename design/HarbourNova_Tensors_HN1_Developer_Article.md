@@ -1,3 +1,9 @@
+<!--
+HarbourNova
+Copyright 2026 Eric Lendvai (WA-USA)
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+
 # HarbourNova Tensors: adaptable storage for real application data
 
 *An introduction to the native Tensor collection in HN1.*

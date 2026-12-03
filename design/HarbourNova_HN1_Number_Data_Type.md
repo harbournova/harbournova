@@ -1,3 +1,9 @@
+<!--
+HarbourNova
+Copyright 2026 Eric Lendvai (WA-USA)
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+
 # HarbourNova HN1: Why the Number Data Type Matters
 
 *Exact decimal arithmetic, PostgreSQL-aligned capacity, and native support across variables, functions, collections, properties, and Globals.*

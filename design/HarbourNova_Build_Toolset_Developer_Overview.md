@@ -1,3 +1,9 @@
+<!--
+HarbourNova
+Copyright 2026 Eric Lendvai (WA-USA)
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+
 # Building HarbourNova applications: hnmake, projects, and editor integration
 
 **Developer overview of the HN1 build toolset and the Visual Studio Code/VSCodium development workflow — November 10, 2026**

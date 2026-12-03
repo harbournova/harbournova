@@ -1,3 +1,9 @@
+<!--
+HarbourNova
+Copyright 2026 Eric Lendvai (WA-USA)
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+
 # Local SQL in HarbourNova: bringing SQL to application data
 
 **Developer overview of the HN1 Local SQL programming model — updated October 31, 2026**

@@ -1,3 +1,9 @@
+<!--
+HarbourNova
+Copyright 2026 Eric Lendvai (WA-USA)
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+
 # Multiple return values in HarbourNova: returning related results together
 
 **Developer overview of HN1 multiple returns and matching-target assignment — October 31, 2026**

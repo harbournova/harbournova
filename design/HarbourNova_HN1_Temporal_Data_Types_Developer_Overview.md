@@ -1,3 +1,9 @@
+<!--
+HarbourNova
+Copyright 2026 Eric Lendvai (WA-USA)
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+
 # HarbourNova HN1 Temporal Data Types
 
 **Developer Design Overview — Revision 002**
