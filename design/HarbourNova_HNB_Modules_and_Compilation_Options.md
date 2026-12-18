@@ -21,7 +21,7 @@ The native program that runs the module can be the standalone runner, `hnrun`, o
 - **During development**, an edit can go straight from the HN compiler to execution. The native host is already built, so each edit can skip the C compiler and linker.
 - **For distribution**, one portable module can serve compatible hosts on different operating systems. The recipient needs the runtime and the services the module uses. The original development tools can stay on the build machine.
 - **For support**, a developer can identify the exact compiled generation, check its dependencies, and use a Debug module to examine the source that went into that build.
-- **For extensible applications**, a host can load separately maintained code, discover its public interface, and control when a replacement becomes active.
+- **For extensible applications**, a host can [call functions, construct objects, and invoke methods in a loaded HNB](#calling-functions-and-classes-in-a-loaded-hnb). The host controls when a replacement becomes active.
 
 A shorter build cycle does not predict how fast the code will run. A native executable can use the same bytecode interpreter as an HNB. HN also retains a [generated C option](#can-generated-c-run-without-the-vm) that lets the processor execute a function's control flow directly.
 
@@ -162,7 +162,7 @@ For example, a routine may have the expected name and accept the expected number
 
 Inspection can identify an unsupported revision even when the reader cannot interpret the rest of the file. Compatibility checking can distinguish a missing dependency from an available dependency with a different interface. Both operations support `--json` so an editor or deployment tool can use the results directly.
 
-A library can pass the compatibility check without exporting `Main()`. A standalone launch still requires it. The runner verifies the actual bytes it will execute, even if a file with the same name passed a previous check.
+A library can pass the compatibility check without defining `Main()`. A standalone launch still requires it. The runner verifies the actual bytes it will execute, even if a file with the same name passed a previous check.
 
 ### Portability and permissions
 
@@ -226,7 +226,7 @@ The standalone workflow keeps building and running separate. `hnmake --compile-h
 
 ### Startup and shutdown
 
-The module can define three public functions with reserved roles.
+The runtime recognizes three public functions with reserved roles.
 
 | Function | Role in a standalone program |
 | --- | --- |
@@ -250,15 +250,106 @@ Release and Debug results are cached separately. Reuse depends on the effective 
 
 Automatic selection takes place before the build starts. A failure after the HNB path has been selected ends the operation. A silent retry as Native could conceal the failure or repeat work the application had already performed. The Sandbox workspace itself confers no additional operating-system isolation.
 
+## Calling functions and classes in a loaded HNB
+
+When `hnrun` starts an HNB program, it calls `Main()`. An HN application that loads an HNB as a library keeps control and chooses which operation to call. A library can omit `Main()` entirely.
+
+In the dynamic loading design, the host uses a **library alias** to identify the module. The alias belongs to the caller, is case-insensitive, and can differ from both the filename and the internal module name.
+
+Suppose `NumericTools.hnb` exports a function named `Add` and a class named `Accumulator`. The function returns the sum of two numbers. Each accumulator keeps a running total. Its instance method, also named `Add`, changes that total and returns the new value.
+
+A developer can inspect the interface with `hnrun --info` before loading the module. `ExportedFunctions` lists ordinary public functions. `ExportedClasses` describes public constructors, methods, and properties, including which members belong to the class and which require an object. `Main()`, `AfterLoad()`, and `BeforeUnload()` have reserved roles. A host cannot retrieve them with `hn_GetHNBFunction()`.
+
+### Load once and call a function
+
+The host loads the file under an available alias, `"Numbers"`. It looks up `Add` by name once and calls it twice with different arguments.
+
+```harbour
+local l_iStatus Integer
+local l_errLoad Error
+
+l_iStatus,l_errLoad := hn_LoadHNBFromFile("NumericTools.hnb","Numbers")
+if l_iStatus != 0
+    ? l_errLoad:!Message
+else
+    local l_fnAdd     Callable
+    local l_errLookup Error
+
+    l_fnAdd,l_errLookup := hn_GetHNBFunction("Numbers","Add")
+    if l_errLookup:!IsNotNull
+        ? l_errLookup:!Message
+    else
+        ? l_fnAdd:Exec(7,5)   // 12
+        ? l_fnAdd:Exec(3,4)   // 7
+    endif
+endif
+```
+
+`hn_LoadHNBFromFile()` returns an Integer status followed by an Error. Zero means complete success. The file argument can also name an embedded `res:/` resource. If the host has retrieved the bytes from a database into a `Raw` variable, it can use `hn_LoadHNBFromRaw(l_rModule,"Numbers")` without creating an intermediate file. The runtime verifies the bytes in each case. The following excerpts assume a successful load.
+
+**Lookup and execution are separate operations.** Each of the three lookup functions returns `(Callable,Error)`. On success, the first result holds a reference to the selected operation and the Error is `NULL`. The selected code runs only when the host invokes the Callable.
+
+| Lookup function | Text arguments in order | Effect of `:Exec(...)` |
+| --- | --- | --- |
+| `hn_GetHNBFunction()` | Alias, function name | Calls the exported function. |
+| `hn_GetHNBConstructor()` | Alias, class name | Creates a new instance on each call. |
+| `hn_GetHNBClassMethod()` | Alias, class name, method name | Calls the class method without an existing object. |
+
+A direct source call such as `Numbers.Add(7,5)` requires a library interface known to the compiler. Passing `"Numbers"` to the loader at runtime cannot create that declaration. The lookup functions let the host supply both the alias and the export name as Text.
+
+Always check the lookup Error before invoking a Callable. It can report a missing export or an inaccessible member. Once the call begins, the selected operation's own parameters, [return values](HarbourNova_Multiple_Returns_Developer_Overview.md), and error handling apply.
+
+### Construct an object and call an instance method
+
+The constructor accepts an initial total. This example starts at 10, adds 5 through the object, then adds 2 through a saved reference to the same object's method.
+
+```harbour
+local l_fnNewTotal Callable
+local l_errLookup  Error
+
+l_fnNewTotal,l_errLookup := hn_GetHNBConstructor("Numbers","Accumulator")
+if l_errLookup:!IsNotNull
+    ? l_errLookup:!Message
+else
+    local l_oTotal       Object   := l_fnNewTotal:Exec(10)
+    local l_fnAddToTotal Callable := @l_oTotal:Add()
+
+    ? l_oTotal:Add(5)           // 15
+    ? l_fnAddToTotal:Exec(2)    // 17
+    ? l_oTotal:!ClassName       // "Accumulator"
+    ? l_oTotal:!LibraryAlias    // "Numbers"
+endif
+```
+
+The object itself identifies which `Add` to call, so `l_oTotal:Add(5)` needs no alias. The expression `@l_oTotal:Add()` saves the method bound to that object. The empty parentheses are part of the reference syntax. When `l_fnAddToTotal:Exec(2)` runs, it sees the current total of 15, even though the method was saved when the total was 10.
+
+The example uses `:` for the application method and `:!` for the native properties `ClassName` and `LibraryAlias`. The language uses the special form `:Exec(...)` to invoke a saved [Callable](HarbourNova_HN1_Classes.md#method-references-and-the-callable-datatype).
+
+### Call a class method
+
+Suppose `Accumulator` also defines a public class method named `FromPair`. It returns a new accumulator initialized with the sum of its two arguments. The host can call it before it has any accumulator object.
+
+```harbour
+local l_fnFromPair Callable
+local l_errLookup  Error
+
+l_fnFromPair,l_errLookup := hn_GetHNBClassMethod("Numbers","Accumulator","FromPair")
+if l_errLookup:!IsNotNull
+    ? l_errLookup:!Message
+else
+    local l_oTotal Object := l_fnFromPair:Exec(7,5)
+
+    ? l_oTotal:Add(3)   // 15
+endif
+```
+
+Here `FromPair` returns an object whose total is 12. The instance method then adds 3 to that object. A class method can also return a scalar or other declared results. The module's [class visibility and property access rules](HarbourNova_HN1_Classes.md) apply throughout.
+
 ## Loading and replacing code in a running application
 
-A standalone program has a natural lifetime. It starts, runs, and exits. A host that loads code into its own process has an additional responsibility. It must know when a module can be replaced and when the previous code and state can safely be released.
+Loading under an alias that is already in use requests a replacement, even if the new file contains identical bytes. This matters when an application has already saved a Callable or created an object from the earlier load.
 
 ### A name, a generation, and a live instance
-
-The dynamic loading design accepts a file, an explicitly named `res:/` resource, or a `Raw` value containing the module bytes. Each route leads to verification of the bytes the host will use. A database can therefore hold a compiled module for later loading without an intermediate file.
-
-The consumer assigns a case-insensitive **library alias**. The alias can differ from the filename and the module's internal name. It identifies the binding through which that consumer looks up public functions, constructors, and class methods. The module's [class visibility and property access rules](HarbourNova_HN1_Classes.md) continue to apply.
 
 Three identities explain what happens when a host loads code repeatedly.
 
@@ -280,7 +371,9 @@ With `lReplaceIfUnloadFails` enabled, the host can permit a distinct replacement
 - An existing Callable continues to invoke its original target. A running routine finishes in its own generation, and existing objects retain their original class identity and state.
 - The runtime keeps the previous instance identifiable while references to it remain. Finalization must wait until its users have finished.
 
-The load operation returns an Integer status and an Error result. Zero means complete success. The status `HN_HNB_LOADED_PREVIOUS_NOT_UNLOADED` means **the new binding is active and the preceding instance remains loaded**. A host that blindly retries every nonzero status could replace working code a second time.
+Suppose the host retains the `Add` Callable and the accumulator from the examples above. After replacement, invoking that Callable still runs the original function. The accumulator keeps its total and its original methods. A fresh `hn_GetHNBFunction("Numbers","Add")` looks only in the new module and returns an Error if that export is gone.
+
+The status `HN_HNB_LOADED_PREVIOUS_NOT_UNLOADED` means **the new binding is active and the preceding instance remains loaded**. A host that blindly retries every nonzero status could replace working code a second time.
 
 A candidate rejected before cleanup leaves the old binding available. If the previous lifetime has already ended and initialization of the replacement fails, the host cannot assume that the former state can be restored. A failed finalizer also needs its own diagnosis because repeating it could repeat a side effect.
 
@@ -316,6 +409,7 @@ The `RuntimeCompilation` option controls whether a host includes these facilitie
 | Compile a function's control flow into machine code | Generated C operations through `-gc3` |
 | Share code selected at link time | Native static library |
 | Integrate external code through exported C functions | Native shared library with a C interface |
+| Call functions and use classes supplied by a separately distributed module | [Load an HNB under a library alias](#calling-functions-and-classes-in-a-loaded-hnb) and look up its public interface |
 | Update an independently maintained component in a running process | Dynamic HNB loading with explicit replacement and lifetime rules |
 | Compile an expression, CodeBlock, or source module supplied as Text | A host with runtime compilation enabled |
 
