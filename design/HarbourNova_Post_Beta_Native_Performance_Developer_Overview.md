@@ -8,7 +8,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 *Why I am retaining C at HarbourNova's core, how explicit types can improve performance, and where selective Rust components may eventually make sense.*
 
-**Developer overview — revised November 13, 2026**
+**Developer overview — revised December 18, 2026**
 
 > **Scope:** This article presents my approved **post-Beta performance direction** and areas for future investigation. It is not a claim that these optimizations or Rust migrations have been implemented, a promise of a particular speedup, or an expansion of the HN1 Beta feature list. Any implementation will require separate evaluation and selection.
 
@@ -50,13 +50,15 @@ Typed code can use a specialized path when justified, while deliberately dynamic
 
 Common operations such as testing for NULL, getting Text length, comparing numbers, accessing Arrays or Hashes, and reading Cursor fields should not incur avoidable dynamic-dispatch costs when their implementation is known.
 
-The HN API catalog and compiler-owned signatures make direct native dispatch possible in principle. However, user-defined class overrides must remain observable. For example, a user-defined `IsNull` property cannot simply be replaced with a built-in test when an override may apply.
+Consider a class that declares an `IsNull` property to express a business rule. Reading `l_oInvoice:IsNull` can call the application's getter, including an override in a descendant. An optimizer must preserve that call and its effects.
+
+`l_oInvoice:!IsNull` tests the actual presence of the value, just like `hn_IsNull(l_oInvoice)`. Application code cannot override the native test. The explicit selector lets the compiler optimize the native case while preserving receiver evaluation, errors, and the separate application behavior.
 
 ### 4. Reduce unnecessary allocation and value handling
 
 Allocating temporary objects, copying values, converting representations, and managing reference counts all cost time. I intend to investigate whether the compiler can safely avoid some of this work through better lifetime and escape analysis.
 
-Such changes must preserve HN's existing sharing and garbage-collection semantics. Arrays, Objects, codeblocks, and other managed values must keep their correct lifetimes even when shared or referenced in cycles. Replacing those semantics with move-only behavior for the sake of a benchmark is not part of this plan.
+Such changes must preserve HN's ownership and garbage-collection rules. For example, a saved method keeps its receiver alive even after the original variable is released. An optimizer must preserve that lifetime, respect the rules that prevent object reference cycles, and run each required destructor at the proper time.
 
 ### 5. Measure applications, not only microbenchmarks
 
@@ -82,7 +84,7 @@ The following table identifies areas I may evaluate. **These are potential risk 
 | **Task queues and timers** | Races during cancellation, shutdown, and callback cleanup. | Thread-safe ownership and synchronization primitives. | **Worth studying**, but highly integrated with the runtime. |
 | **Database drivers** | Native handles, network buffers, and result lifetimes cross library boundaries. | Deterministic resource management and safer wrappers. | **Evaluate individually**; an established native client may already handle much of the risk. |
 | **HNB module loading** | Parsing binary structures, resolving symbols, and handling unload lifetimes. | Safer decoding and validated module metadata. | **Selective candidate** for parsing; runtime symbol ownership remains difficult. |
-| **GC and HN value management** | Shared object graphs, reference cycles, finalizers, and native interoperation. | Some opportunities for safer internal structures. | **High-risk code to change; poor early rewrite candidate.** |
+| **GC and HN value management** | Shared values, prevention of object cycles, destructor order, and native interoperation. | Some opportunities for safer internal structures. | **High-risk code to change; poor early rewrite candidate.** |
 | **Compiler parser and front end** | Complex source inputs and internal lifetime relationships. | Stronger memory safety for new implementations. | **Possible long-term candidate**, but a major migration with uncertain payoff. |
 
 For example, a binary decoder can often accept a byte buffer and return validated data through a small, stable C interface. That gives Rust a well-defined ownership boundary without exposing the layout of HN's internal values. The GC, by contrast, is deeply intertwined with those values, objects, Tasks, and foreign-language interfaces. Rewriting that subsystem would carry much more risk.
@@ -94,9 +96,9 @@ The goal is to **adopt Rust selectively where the safety benefit is demonstrable
 Any performance improvement or implementation-language change must preserve these HN contracts:
 
 - **Exact values remain exact.** Optimizations must respect decimal arithmetic, numeric widening, and specified errors.
-- **Dynamic execution remains available.** The VM and HNB module system keep their supported loading, unloading, and binding behavior.
+- **Dynamic execution remains available.** The HNB design permits a consumer to change its module binding. Optimized calls must honor the selected generation and keep any code still in use alive through a reload.
 - **Sharing and lifetime semantics remain intact.** There is no implicit conversion to incompatible Rust-like move-only behavior for HN collections or objects.
-- **Overrides and observable calls remain correct.** Argument evaluation, multiple returns, NULL handling, and user-defined methods retain their meaning.
+- **Application overrides and native operations remain distinct.** Argument evaluation, multiple returns, NULL handling, and user-defined methods retain their meaning.
 - **Diagnostics remain useful.** Debugging, stack information, and required error behavior must not disappear because a call becomes faster.
 - **Concurrency stays correct.** Tasks, shared values, synchronization, and GC safe points must respect their contracts.
 
@@ -110,7 +112,7 @@ The engineering plan is organized into possible phases. **None is automatically 
 | --- | --- | --- |
 | **Measure HN1 Beta** | Establish reproducible timing, executable-size, allocation, and memory baselines. | Defined compiler/runtime revisions, toolchain settings, and representative workloads. |
 | **Direct-call experiments** | Start with proven zero-argument calls, then examine small typed functions. | Identical semantics and measured improvement over the existing HN path. |
-| **Typed and native operations** | Evaluate explicit-type fast paths, native properties, and catalog-resolved APIs. | Correct behavior on boundary conditions and observable overrides. |
+| **Typed and native operations** | Evaluate explicit-type fast paths, native properties, and catalog-resolved APIs. | Preserve application dispatch, native receiver checks, and error behavior. |
 | **Value and memory costs** | Identify avoidable copies, allocations, conversions, and reference-management work. | Reduced overhead without GC, lifetime, or sharing regressions. |
 | **Application workloads** | Study Tensors, Cursors, HNB, FastCGI, and Task-based execution. | Benefits on realistic workloads, including memory stability and latency. |
 | **Selective Rust evaluation** | Investigate isolated, high-risk native components where safe Rust could improve reliability. | A clear interoperability boundary and demonstrated safety/maintenance benefit. |

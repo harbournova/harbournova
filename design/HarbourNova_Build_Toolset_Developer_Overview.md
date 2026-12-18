@@ -6,9 +6,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # Building HarbourNova applications: hnmake, projects, and editor integration
 
-**Developer overview of the HN1 build toolset and the Visual Studio Code/VSCodium development workflow — November 10, 2026**
+**Developer overview of the HN1 build toolset and the Visual Studio Code/VSCodium development workflow — updated December 18, 2026**
 
-> **Scope:** This article explains HarbourNova's project and build model, the role of `hnmake`, and the development experience shared by the command line, Visual Studio Code, and VSCodium. It covers graphical project editing, build controls, running, debugging, optional linting, profiling, reusable components, and application resources.
+> This overview describes the HN1 build and editor design. The installed toolset and target determine which actions are available. The profiling section describes the intended workflow.
 
 An application needs more than a compiler invocation. Its build must select the right source files, follow dependencies, apply the intended options, include libraries and resources, and produce the correct program for the selected platform. The developer then needs to run that program, understand errors, inspect its behavior, and prepare it for distribution.
 
@@ -40,16 +40,30 @@ The editor is a convenient way to work with these tools. The command-line interf
 
 ## One project definition for the terminal and editor
 
-HN uses readable UTF-8 JSON files as its project definitions:
+HN uses UTF-8 JSON manifests for the build. A saved editor workspace can point to those manifests.
 
 | File | Meaning |
 | --- | --- |
 | `*.hnproject.json` | One project's sources, targets, profiles, dependencies, resources, and execution settings. |
 | `*.hnworkspace.json` | A collection of explicitly identified projects and their build relationships. |
+| `*.code-workspace` | A saved VS Code or VSCodium session. It can select an HN workspace through `harbournova.workspaceManifest`. |
 | `*.hnp` | HN program source. |
 | `*.hnh` | HN include or header source. |
 
-For example, an application can use `Orders.hnproject.json`, while a collection containing that application and its supporting libraries can use `BusinessApplications.hnworkspace.json`.
+For example, `BusinessApplications.code-workspace` can point to `BusinessApplications.hnworkspace.json`. That manifest can include `Orders.hnproject.json` alongside the application's supporting libraries. The path in `harbournova.workspaceManifest` is relative to the saved editor file. Member project paths are relative to the HN workspace manifest.
+
+When the files share a folder, a minimal `BusinessApplications.code-workspace` looks like this.
+
+```json
+{
+  "folders": [{ "path": "." }],
+  "settings": {
+    "harbournova.workspaceManifest": "BusinessApplications.hnworkspace.json"
+  }
+}
+```
+
+The CLI reads the HN project or workspace directly. A command-line build needs no editor file.
 
 These files belong with the source in version control. A reviewer can see a change to a compiler option, source selection, or resource placement alongside the code that depends on it. Team members can use the same definition from different editors and from automated environments.
 
@@ -224,6 +238,8 @@ HN uses familiar editor areas:
 
 | Editor area | HN use |
 | --- | --- |
+| **HN Central** | Open learning material, the Local Sandbox, the API Explorer, or the Project Editor. |
+| **Local Sandbox** | Read and run examples, save personal copies, and inspect captured output. |
 | **HarbourNova Projects** | Search and navigate projects, targets, profiles, sources, resources, and dependencies, with the current selection and build status visible. |
 | **Buttons, context menus, Command Palette, and Tasks** | Invoke build, rebuild, clean, test, run, and debug actions for the selected project context through the appropriate editor surface. |
 | **Task terminal** | Show build output, progress, and cancellation. |
@@ -233,6 +249,14 @@ HN uses familiar editor areas:
 | **HN Project Editor** | Use HN Web Foundation controls to edit source selections, profiles, targets, dependencies, resources, outputs, and execution settings through the canonical project document. |
 
 The editor checks the selected HN installation and its compatibility. This keeps project operations and semantic information associated with the intended toolchain, including when a developer maintains more than one HN installation.
+
+### HN Central and the Local Sandbox
+
+Open **HN Central** from the status bar. **Open in Sandbox** selects *A console greeting* and leaves it ready for inspection. Open `Main.hnp`, then choose **Run** in Captured mode. The expected output is `Hello from HarbourNova` with exit status 0. **Copy to Personal Examples** creates an editable copy and preserves the original.
+
+The Sandbox keeps its working files separate from the active application. Native builds and programs run with the user's privileges. Review unfamiliar code before running it. Opening an example alone never executes it.
+
+Central also provides offline learning material and installed release notes. **Get Latest News from HarbourNova.org** requests the public news feed on demand. Developers can choose which shortcuts for **HN API**, **HN Sandbox** and **HN Project** appear beside Central.
 
 ## Visual project management and build controls
 
@@ -277,10 +301,11 @@ A developer can select the current target and profile, adjust its settings visua
 | **Build** | Incrementally build the selected target and profile. |
 | **Rebuild** | Force the selected target's owned build work to be rebuilt. |
 | **Clean** | Remove verified build-owned products. |
-| **Test** | Build and execute the selected test target. |
-| **Run** | Execute the current successful build using its declared execution settings. |
-| **Debug** | Launch the selected application or use an explicit attach configuration. |
-| **Cancel build** | Request cancellation of the active build and its child tools. |
+| **Test** | Build and run the selected `test_executable` target. |
+| **Run** | Build and start a runnable target without the debugger. |
+| **Debug** | Build and launch with a compatible Debug profile. Attach is a separate command. |
+| **Tasks** | Access Rebuild, Clean, verification, inspection and other applicable commands. |
+| **Stop** | Request cancellation of an active task or stop the current debug session. |
 
 For example, a developer can select the Orders application, choose its Release profile, change a resource set's placement to the companion pack, save, and press Build. The graphical changes update the same project definition used by a subsequent command-line build.
 
@@ -288,18 +313,18 @@ The result is a visual way to manage the complete build configuration while reta
 
 ### Selecting and building a project
 
-A typical editor session follows these steps:
+For an application with several projects, start by connecting the editor to the HN workspace.
 
-1. Open the application folder and select the HN installation for that workspace host.
-2. Open **HarbourNova Projects** and refresh discovery when needed.
-3. Choose **HarbourNova: Select Project, Target and Profile**.
-4. Select the application target and its Debug or Release profile.
-5. Save the relevant source and project changes.
-6. Run **HarbourNova: Build Current Project, Target and Profile**.
+1. Choose **HarbourNova: Create Application Workspace** for a new application or to adopt an existing project or HN workspace. Use **HarbourNova: Open Editor Workspace** to reopen a saved `.code-workspace`.
+2. In an existing saved workspace, **HarbourNova: Select HN Workspace Manifest** links the HN manifest. Select the installed tools for the workspace host.
+3. Use the target and profile controls on the status bar to select the application and its configuration. Selecting a profile does not start a build.
+4. Choose **Build**. If documents have unsaved changes, review the save prompt. Cancelling it preserves the edits and starts no task.
 
-Selection and execution are separate actions. Choosing a profile changes the context for subsequent work. Build compiles that selection. Running or debugging the application is another explicit action.
+A single trusted local folder also supports discovery. One top-level `.hnworkspace.json` takes precedence over member projects. With no workspace manifest, one top-level `.hnproject.json` selects a standalone project. If the choice is ambiguous, save an editor workspace and link the intended HN manifest explicitly.
 
-This distinction is useful for both desktop and server applications. A developer may need to build a program that another process starts, or prepare a new executable for a later test without immediately launching it.
+A workspace dedicated to examples can set `harbournova.sandboxOnly` to `true`. This disables ordinary application selection and tasks for that editor workspace.
+
+**Build** produces the selected target and leaves it ready to launch. This is useful for a server application that another process starts or an executable intended for a later test.
 
 ### Diagnostics take you to the relevant source
 
@@ -317,7 +342,9 @@ This is especially useful when a workspace contains several applications or when
 
 If sources or required products have changed, a retained result must be checked again before execution. A failed build cannot quietly launch the preceding successful program and make it appear that the edited code is running.
 
-The CLI's ordinary `run` command includes building. The editor's explicit Run actions use the current successful build for the selected context and require another build when that result is stale.
+The CLI's ordinary `run` command and the editor's **Run** button build before launch. The separate commands that run a previously built program require a current successful result. If the retained result is stale, build again.
+
+**Verify Current Build** checks the retained artifact against its inputs, dependencies and toolchain without changing files or launching the program. A missing build and a stale build are distinct outcomes. Relevant unsaved edits can make the result stale. Run performs its own freshness check even after successful verification.
 
 ### Captured output and interactive terminals
 
@@ -335,6 +362,8 @@ Both modes use the selected project's execution settings. Their difference is ho
 The HN debugger integrates with the editor's Run and Debug interface. A target built with a Debug profile includes the appropriate compiler debug settings and compatible HN debugger support as explicit build inputs.
 
 The normal debugging workflow includes breakpoints, stepping, continuing execution, viewing the call stack and local variables, inspecting Watch expressions, and navigating back to source. Expression evaluation follows the debugger's supported expression rules.
+
+Watch expressions use the same member selectors as HN source. For example, `l_oInvoice:p_nBalance` reads the application's property and `l_oInvoice:p_nBalance:!Scale` reads the native scale of the resulting Number. Use `l_oInvoice:!ClassName` for runtime identity even when the application defines a property named `ClassName`.
 
 The debugger and build tool retain distinct responsibilities. `hnmake` establishes the selected program and its build context. The debugger examines the execution of that program.
 
@@ -373,7 +402,9 @@ This supports assistance that reflects the actual call:
 
 For example, when a function accepts several named parameters, signature help can account for the names already supplied and the argument being edited. Nested calls and expressions containing commas are interpreted through the language's call structure.
 
-Optional typing remains part of HN's programming model. For a local variable, datatype-specific native-method completion and validation require an explicitly declared concrete datatype. The editor does not infer that datatype from assignments, constructors, naming conventions, or control flow. Untyped locals retain general syntax assistance without speculative native-member suggestions. An `Any` declaration also does not identify a concrete native member set. Explicit parameter, return, and property contracts supply their own type information.
+Member completion follows [HN's two selectors](HarbourNova_HN1_Classes.md#application-and-native-members). After `:` the editor looks for application members. After `:!` it looks for applicable native members. On a declared Number, for example, `:!Scale` is a property and `:!Round(2)` is a method call.
+
+For a local variable, datatype-specific suggestions require a concrete declared type. The editor cannot infer a native member list from a variable's name, an initializer, or the last assignment. For an unknown receiver or an unconstrained `Any`, only universal native observations such as `:!IsNull` and `:!IsNotNull` are safe to suggest. Parameter, result and property contracts can provide type information for later steps in a chain.
 
 ### Editing a buffer and building an executable are different activities
 
@@ -417,7 +448,7 @@ A workspace can map one workspace profile to the corresponding profiles in its m
 
 An **aggregate target** groups other targets. It can represent a goal such as building the application and tests together while producing no executable of its own. A dependency failure prevents its dependents from being treated as successfully built.
 
-The HN workspace has a build-system meaning. An editor's folder arrangement or `.code-workspace` file can organize the editing session, while `.hnworkspace.json` records the HN project relationships used by both the editor and CLI.
+Use **Tasks → Add project…** to validate and save a new member. The `.hnworkspace.json` file owns membership, defaults and mappings. Each `.hnproject.json` owns its sources, targets, resources, dependencies and build options.
 
 ### Libraries remain explicit build products
 
@@ -532,13 +563,13 @@ The test action builds the selected test executable and runs it with its declare
 
 Keeping tests in the project model makes them easier to repeat from the terminal, editor, or build automation. A shared library dependency is selected in the same explicit way, and the test cannot silently inherit a different profile just because it was started from a different interface.
 
-Application assertions and test harnesses still define what behavior is correct. The build tool coordinates their construction and execution and reports the outcome.
+Application assertions and test harnesses still define what behavior is correct. Testing an application target is separate from selecting registered compiler and runtime tests with [HNTest](HarbourNova_HNTest_Developer_Overview.md).
 
 ## Profiling explains where execution time goes
 
 Debugging helps explain program behavior. Profiling measures where time is spent and how frequently code runs.
 
-HN's profiler is an explicit build selection, independent of Debug and Release. An optimized Release application can be built with profiling enabled. Profiling is off by default, and a build with profiling disabled omits profiling-specific work from generated code and the selected runtime support.
+The profiler design makes profiling an explicit build choice independent of Debug and Release. It allows an optimized Release application to collect measurements while keeping profiling off by default.
 
 The collection model covers HN functions, methods, and anonymous blocks, including callback and event-handler code. Useful measurements include:
 
@@ -569,7 +600,7 @@ A package manifest identifies its project, exported targets, dependencies, versi
 | `.hnpackage.json` package manifest | Describes a source package and what it exposes to consumers. |
 | `project.hnlock.json` | Records the exact resolved package dependencies for repeatable verification. |
 
-Locked builds verify the declared local content and can operate offline. They reject missing or changed package inputs rather than silently selecting another version. Updating the package selection and regenerating its lock is an explicit change that can be reviewed in version control.
+Locked builds verify local content and can operate offline. Keep a current lock beside each package project. The editor uses that lock for Build, Run and Debug. Change the package selection and regenerate its lock explicitly so that both changes can be reviewed together.
 
 This gives a team a concrete answer to “which dependency did this build use?” Package targets follow the same profile, native-library, resource, and diagnostic rules as other HN project targets.
 
@@ -581,7 +612,9 @@ HNConvert handles supported legacy project and argument-list inputs through an e
 
 Legacy `.hbp`, `.hbm`, and transitional argument-list definitions are migration inputs. Ordinary HN builds use the canonical `.hnproject.json` definition. Opening a folder in the editor does not silently convert the project or assume that every legacy option has an HN equivalent.
 
-Project conversion and source conversion should be reviewed together where they interact. Successfully translating a list of source files does not establish that the source uses the intended HN APIs or that a legacy dependency has an appropriate HN replacement.
+Review the source as well as the project definition. When moving earlier HN code to the current selector rules, inspect the receiver at each step. Include macros, generated source, templates and saved watches. Keep application calls, SQL placeholders, field selectors, `::` and `:=` intact. Change an access to `:!` only when the operation belongs to the native contract.
+
+Rebuild all affected modules and generated code with the matching compiler, runtime, API catalog and extension. An old compiled module or cached result cannot establish that the source uses the intended member.
 
 The useful outcome is a project whose build choices are explicit, reviewable, and shared by the terminal and editor.
 

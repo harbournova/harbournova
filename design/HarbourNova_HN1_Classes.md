@@ -8,13 +8,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 *Native class declarations, typed properties, single inheritance, and deterministic object lifetime.*
 
-**Developer overview — December 14, 2026**
+**Developer overview — updated December 18, 2026**
 
 In HarbourNova 1 (HN1), a class defines the properties and methods of its objects and the members that belong to the class itself. Classes are a native part of the language. The compiler uses the declaration to check member access, argument and result types, inheritance, and implementations supplied in separate source files.
 
 For developers familiar with Harbour, one of the most visible changes is the way HN1 defines a property. **A property has one name and one declaration, whether it stores a value, calculates it, or calls application code to validate an assignment.** A change from direct storage to a getter and setter leaves the caller's syntax unchanged.
 
-HN1 retains the familiar xBase colon for member access. The four basic declarations distinguish the kind of member and its owner.
+HN1 uses `:` for members declared by an application and `:!` for native members supplied by the language. The four declarations below all define application members.
 
 | Declaration | Meaning | Typical use |
 | --- | --- | --- |
@@ -24,6 +24,26 @@ HN1 retains the familiar xBase colon for member access. The four basic declarati
 | `class method` | An operation that requires no instance | `Currency:FromCode("EUR")` |
 
 Instance members require an object. Class members require the class name, even when called from an instance method of the same class. A class-qualified call requires no object to be constructed first.
+
+## Application and native members
+
+The selector determines where HN looks for a member. An application can use a name that HN also supplies. For example, a course registration might record the name of a class being taught.
+
+| Expression | Meaning |
+| --- | --- |
+| `l_oRegistration:ClassName` | The application's property, perhaps `"French 101"`. |
+| `l_oRegistration:!ClassName` | The runtime class of the registration object. |
+| `l_oRegistration:!IsNull` | Whether the reference contains `NULL`. |
+
+HN looks only in the selected namespace. If the application has no `ClassName` property, the first expression fails. It never retrieves the runtime class name as a substitute. An application getter named `IsNull` likewise has no effect on `:!IsNull` or `hn_IsNull()`.
+
+Choose the selector at **each step**. Suppose an invoice has a `Number` property called `p_nBalance`.
+
+```harbour
+local l_iScale Integer := l_oInvoice:p_nBalance:!Abs():!Scale
+```
+
+HN reads the invoice property, calls the native `Number` method `Abs()` and reads the native `Scale` property of the result. A balance of `-12.50` gives a scale of `2`. Keep the two characters of `:!` together. A property takes no parentheses. A method call requires them, even when it takes no arguments.
 
 ## One declaration per class
 
@@ -55,7 +75,7 @@ property p_nAmount Number
 endproperty
 ```
 
-Inside an instance method or accessor, `::` selects a member of the current object. A caller reads `l_oLine:p_nAmount` just as it reads `l_oLine:p_nUnitPrice`. The getter runs on each read. There is no additional amount to store or keep synchronized with the quantity and price.
+Inside an instance method or accessor, `::` selects an application member of the current object. A caller reads `l_oLine:p_nAmount` just as it reads `l_oLine:p_nUnitPrice`. The getter runs on each read. There is no additional amount to store or keep synchronized with the quantity and price.
 
 ### Getters and setters
 
@@ -141,7 +161,9 @@ As with functions, `Required` enforces the presence of an argument. An explicit 
 
 HN1 supports single inheritance. A class can stand on its own or name one immediate base with `inherits`. There is no implicit universal base class.
 
-An inherited instance method or property can be replaced only by an explicit, compatible `override`. This allows the compiler to catch a misspelled override or a signature change that would invalidate calls through the base class.
+An inherited application method or property can be replaced only by an explicit, compatible `override`. The base class must supply an eligible application member. A native member with the same name gives the descendant no override rights.
+
+When migrating an earlier presence override, decide what the caller needs. A test for a missing object uses `l_oInvoice:!IsNull`. A business rule such as “the invoice has no lines” belongs in an application getter. If that getter keeps the name `IsNull`, call it as `l_oInvoice:IsNull` on a present invoice. Declare it with `override` only when it replaces an eligible application property inherited from the base class.
 
 | Rule | Method override | Property override |
 | --- | --- | --- |
@@ -249,7 +271,7 @@ A method can be invoked immediately or saved for later execution. HN1 uses `@` a
 | `@Report:Create()` | Saves a class method declared by `Report`. |
 | `@FormatAmount()` | Saves a named function. |
 
-The empty parentheses are part of the reference syntax even when the method takes arguments. The arguments are supplied to `:Exec(...)`.
+The empty parentheses are part of the reference syntax even when the method takes arguments. Supply the arguments when invoking the saved Callable with `:Exec(...)`.
 
 ```harbour
 local l_fnRender Callable := @l_oReport:Render()
@@ -260,7 +282,7 @@ The instance expression is evaluated once when the reference is acquired. Reassi
 
 **HN1 does not allow a direct reference to a property.** A program can read `l_oReport:p_cTitle` or assign to it when permitted. It cannot use `@l_oReport:p_cTitle` to pass the property by reference. This rule also applies to stored properties. HN1 also excludes `@super:Method()`.
 
-A Callable and a CodeBlock are distinct datatypes. Both support synchronous invocation through `:Exec(...)`.
+A Callable and a CodeBlock are distinct datatypes. Both use the special invocation form `:Exec(...)` and run synchronously. For example, the body of a saved calculation can call `:!Round(2)` on a Number. The caller still invokes the calculation through `:Exec(...)`.
 
 ## Object identity and lifetime
 
@@ -270,10 +292,10 @@ Two native, read-only properties identify the class and its origin.
 
 | Property | Value |
 | --- | --- |
-| `:ClassName` | The actual declared class name, even when the reference is held in a variable of a base type. |
-| `:LibraryAlias` | The library alias used when the object was created, or `NULL` if it was created without one. |
+| `:!ClassName` | The canonical, unqualified name of the actual class, even through a base-class reference. |
+| `:!LibraryAlias` | The library alias used when the object was created, or `NULL` if it was created without one. |
 
-User classes cannot override or hide either property. Passing the object through another library leaves the original alias unchanged.
+Passing an object through another library leaves its original alias unchanged. An application can declare `ClassName` or `LibraryAlias` independently. Neither declaration changes the corresponding native property. Both native properties yield `NULL` for a `NULL` reference of an applicable object type.
 
 ### Automatic destruction and explicit release
 
@@ -315,7 +337,7 @@ endusing
 
 The `with` block selects an existing window. The `using` block constructs an instance of the application's `ExportSession` class and passes it to `WriteResults()`. Cleanup runs on normal completion, early return, or exception. HN1 requires direct construction in the `using` header.
 
-After closure, remaining references and saved methods can no longer access the object's ordinary members. The native `:ClassName` and `:LibraryAlias` observations remain available. Releasing the last closed reference does not run the destructor again.
+After closure, remaining references and saved methods can no longer access the object's ordinary members. The native `:!ClassName` and `:!LibraryAlias` observations remain available. Releasing the last closed reference does not run the destructor again.
 
 ## Separate compilation of class members
 
@@ -349,6 +371,7 @@ These rules allow the public declaration to remain stable as the implementation 
 ## Related reading
 
 - [Multiple return values in HarbourNova](HarbourNova_Multiple_Returns_Developer_Overview.md)
+- [Local SQL and row objects](HarbourNova_Local_SQL_Developer_Overview.md#results-remain-useful-to-ordinary-hn-code)
 - [The HN1 Number datatype](HarbourNova_HN1_Number_Data_Type.md)
 - [Building HarbourNova applications](HarbourNova_Build_Toolset_Developer_Overview.md)
 - [Browse the public HarbourNova design articles](.)

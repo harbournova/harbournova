@@ -8,7 +8,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 *Giving AI development agents the knowledge of HarbourNova they need to design, write, build, debug, and maintain real applications.*
 
-**Developer overview — December 2, 2026**
+**Developer overview — updated December 18, 2026**
 
 > **Scope:** This article describes the official HarbourNova Agent Skills design for HN1. It explains how application developers can give their preferred AI development environment release-specific HN knowledge, how that knowledge is organized and distributed, and how it can be used throughout an application's development lifecycle.
 
@@ -83,7 +83,13 @@ These are knowledge areas, not a list of capabilities guaranteed to exist in eve
 
 The API material includes more than a collection of function names. When an agent selects a function or native member, it needs to know the accepted parameters, result count and types, applicable defaults, receiver, member kind, and relevant error and ownership behavior. A property is not interchangeable with a method simply because they have similar names.
 
-The objective is for an agent to reason from HN's actual contracts instead of constructing an interface based on what a similarly named function does in another language.
+Consider a change to an invoice calculation. The agent needs the application's declaration for `p_nBalance` and the HN release's [Number contract](HarbourNova_HN1_Number_Data_Type.md) for the remaining operations.
+
+```harbour
+local l_nAmount Number := l_oInvoice:p_nBalance:!Abs():!Round(2)
+```
+
+The first `:` selects an application property. Each `:!` calls a native method on the preceding Number. A change in punctuation can select a different operation even when both spellings are valid. An application can, for example, declare its own `ClassName` while `:!ClassName` still reports the object's runtime class. The [classes overview](HarbourNova_HN1_Classes.md#application-and-native-members) explains how HN keeps the two meanings separate.
 
 ## Why the skill is part of the HarbourNova release
 
@@ -258,18 +264,18 @@ The developer can then inspect the implementation, evaluate the application-spec
 HarbourNova's multiple-return design allows a function to return more than one separately declared result:
 
 ```harbour
-FUNCTION DescribeCount(iCount Integer Required) RETURNS (Text, Integer)
-   RETURN "items", iCount
+function DescribeCount(par_iCount Integer Required) returns (Text,Integer)
+return "items",par_iCount
 ```
 
 The receiving code declares separate destinations and receives the corresponding values:
 
 ```harbour
-LOCAL cLabel Text
-LOCAL iCount Integer
+local l_cLabel Text
+local l_iCount Integer
 
-cLabel, iCount := DescribeCount(3)
-_, iCount := DescribeCount(4)
+l_cLabel,l_iCount := DescribeCount(3)
+_,l_iCount        := DescribeCount(4)
 ```
 
 The second call deliberately discards the first result. This is not an Array returned as a single value, nor is it permission to treat any multiple-return call as an ordinary scalar expression.
@@ -326,7 +332,9 @@ The HarbourNova skill tells an agent **how to develop with HN**. It cannot tell 
 
 For example, the skill can explain how to represent an exact decimal value or use an applicable rounding operation. It cannot decide whether a particular company rounds each invoice line, the subtotal, or the final total. That is an application requirement.
 
-I expect developers to combine the official skill with project-specific instructions and documentation. Those instructions can record such information as the application's architecture, naming conventions, database schemas, transaction boundaries, coding guidelines, and business rules.
+Official examples and templates use the HarbourNova Application Coding Standard. It explains conventions such as `par_iCount` for an Integer parameter and `l_iCount` for a local Integer. The language accepts other naming styles. When assisting with an existing application, an agent should follow the project's chosen conventions while preserving the public interface.
+
+I expect developers to combine the official skill with project-specific instructions and documentation. Those instructions can record the application's architecture, naming conventions, database schemas, transaction boundaries, coding guidelines, and business rules.
 
 A team's own reusable development skills may complement the official HN skill. One might explain how its organization structures accounting modules or how its application validates customer records. Such guidance belongs to the application or organization, rather than to HarbourNova's language contracts.
 

@@ -8,7 +8,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 *Exact decimal arithmetic, PostgreSQL-aligned capacity, and native support across variables, functions, collections, properties, and Globals.*
 
-**Updated October 27, 2026.** The HN1 **Number core is implemented, validated, and merged into the main development branch**, including its integration with typed `GLOBAL` variables. This article describes that implementation and identifies the remaining integrations in their own sections.
+**Updated December 18, 2026.** HN1 combines exact decimal arithmetic with native Number properties and methods. This article covers the value itself, how to control rounding, and where that precision carries through to collections and database work.
 
 The language type is named **`Number`**; “numeric” describes its purpose and its relationship to database types such as PostgreSQL `numeric`.
 
@@ -27,11 +27,12 @@ The implementation covers the path from a decimal literal to an owned runtime va
 | Literal values | Exact decimal-point and exponent literals, including ordinary typed and untyped expressions. |
 | Arithmetic | Addition, subtraction, multiplication, decimal division, remainder, unary signs, integral powers, and supported compound and increment/decrement operators. |
 | Typed contracts | `Number(p,s)` declarations, decimal coercion, checked range, and preservation of the previous destination after a rejected numeric store. |
-| Language integration | Locals, statics, parameters, return values, references, class properties, Array elements, Hash values, and typed Globals. |
+| Language integration | Locals, statics, parameters, return values, references, class properties, Array elements, Hash values, Tensor cells, and typed Globals. |
+| Native members | Scale, numeric classification, rounding, truncation, absolute value, integral powers, and exact or rounded square roots. |
 | Comparison and keys | Exact numeric equality and ordering, strict comparison, and compatible numeric Hash keys. |
 | Conversions and output | Explicit numeric conversions, attempted conversions, and canonical decimal formatting. |
 
-Decimal integration with Cursors and Local SQL, external database adapters, persistence, and advanced decimal math builds on this core. Those capabilities are described below as follow-on work; completion of the core does not imply their completion.
+A Cursor can also store a constrained Number field. Expression evaluation and aggregation in Local SQL have their own support rules, described below.
 
 ## A small example with a much larger implication
 
@@ -52,12 +53,12 @@ The reason is representation. Many finite decimal fractions, including `0.1`, ha
 HN decimal literals are exact `Number` values. Under HN1 semantics:
 
 ```harbour
-local nFirst  Number := 0.10
-local nSecond Number := 0.20
-local nResult Number := nFirst + nSecond
+local l_nFirst  Number := 0.10
+local l_nSecond Number := 0.20
+local l_nResult Number := l_nFirst+l_nSecond
 
-// nResult is exactly three tenths.
-// hn_ValueToText(nResult) produces "0.30".
+// l_nResult is exactly three tenths.
+// hn_ValueToText(l_nResult) produces "0.30".
 ```
 
 The decimal values enter the expression exactly, addition preserves their exact decimal result, and canonical formatting retains the meaningful decimal scale.
@@ -131,11 +132,11 @@ The important guarantee for application code is stable: storage choices must pre
 `Number` participates in normal language expressions and typed declarations:
 
 ```harbour
-local nUnitPrice Number  := 19.95
-local iQuantity  Integer := 3
-local nSubtotal  Number  := nUnitPrice * iQuantity
+local l_nUnitPrice Number  := 19.95
+local l_iQuantity  Integer := 3
+local l_nSubtotal  Number  := l_nUnitPrice*l_iQuantity
 
-// nSubtotal is exactly 59.85.
+// l_nSubtotal is exactly 59.85.
 ```
 
 Application code uses the ordinary operators. It does not need a special string-arithmetic library or a different calling convention for every addition and multiplication.
@@ -145,43 +146,43 @@ The same type works in local and static variables, parameters, return values, re
 For example, a normal function can accept and return exact decimal values:
 
 ```harbour
-function AddExact(first Number, second Number)
-   return first + second
+function AddExact(par_nFirst Number Required,par_nSecond Number Required) returns Number
+return par_nFirst+par_nSecond
 ```
 
 Native Number values also work in ordinary collections:
 
 ```harbour
-local aAmounts := { 19.95, 10.05 }
+local l_anAmounts Array := {19.95,10.05}
 
-aAmounts[1] += 0.10
+l_anAmounts[1] += 0.10
 
-// aAmounts[1] is exactly 20.05.
+// l_anAmounts[1] is exactly 20.05.
 ```
 
 The implementation includes supported compound assignments, prefix and postfix updates, and numeric loop handling. These paths retain numeric types and checked assignment behavior; they do not fall back to approximate arithmetic merely because a value is accessed through a collection or property.
 
 Decimal-point and exponent literals are `Number` values. Thus `0.1`, `12.3400`, and `1e20` begin in the exact decimal domain. The compiler preserves their original decimal meaning without first parsing them through a binary `double`.
 
-This also applies to ordinary untyped declarations such as `local nRate := 0.0825`. An explicit `Number` annotation is useful for a contract, but is not required merely to make a decimal literal exact.
+This also applies to ordinary untyped declarations such as `local l_nRate := 0.0825`. An explicit `Number` annotation is useful for a contract, but is not required merely to make a decimal literal exact.
 
 HN also retains distinct integer types and an explicit `Float` type. Integers remain useful for counts and indexes. `Number` supplies exact decimal semantics. `Float` supplies IEEE binary64 semantics when an application intentionally needs that domain.
 
-HN does not silently mix `Number` and `Float` arithmetic. Entering the approximate binary domain is an explicit choice, for example through `hn_Float(...)`.
+HN does not silently mix `Number` and `Float` arithmetic. Entering the approximate binary domain is an explicit choice, for example through `hn_NewFloat(...)`.
 
 ### Number in Global variables
 
 HN supports typed Globals declared outside routines:
 
 ```harbour
-GLOBAL SalesTaxRate Number(7,5) := 0.08250
+global g_nSalesTaxRate Number(7,5) := 0.08250
 
-function CalculateSalesTax(nSubtotal Number)
-   local nTax Number(12,2) := nSubtotal * SalesTaxRate
-   return nTax
+function CalculateSalesTax(par_nSubtotal Number Required) returns Number
+local l_nTax Number(12,2) := par_nSubtotal*g_nSalesTaxRate
+return l_nTax
 ```
 
-`SalesTaxRate` can be defined in one source file and used by name from other source files in the same application. Its precision and scale remain part of its declared contract. Assignments are checked and coerced using the same Number rules as local variables.
+`g_nSalesTaxRate` can be defined in one source file and used by name from other source files in the same application. Its precision and scale remain part of its declared contract. Assignments are checked and coerced using the same Number rules as local variables.
 
 This is useful for application-wide rates, thresholds, limits, and amounts. It is a real declared binding: the compiler resolves uses of the name to the appropriate application-owned variable. Independent libraries retain their own ownership scopes.
 
@@ -213,7 +214,7 @@ The remainder operator `%` follows truncation-toward-zero quotient semantics; th
 Some mathematical answers have no finite decimal expansion. For example:
 
 ```harbour
-local nThird Number := 1.0 / 3.0
+local l_nThird Number := 1.0/3.0
 ```
 
 No finite decimal type can store an infinite sequence of threes. HN returns a rounded decimal `Number` according to its defined PostgreSQL-compatible division rules. It does not convert the operands to `Float`, perform approximate binary division, and convert that result back.
@@ -224,11 +225,57 @@ Storage capacity and an operation's result scale are also different. HN1's ordin
 
 The example uses `1.0 / 3.0` to make the Number operands explicit. Fixed-integer division truncates toward zero when evaluated in the integer domain; a typed Number context can also establish decimal arithmetic for literal expressions.
 
-### Further decimal mathematics
+### Native Number properties and methods
 
-Decimal square roots, exponentials, logarithms, and nonintegral powers are planned math APIs. They are not part of the completed Number-core delivery. Their intended Number forms remain in the decimal domain, with defined rounding for results that cannot be represented exactly, such as the square root of two.
+Use `:!` for each native operation. A property describes the receiver. A method takes parentheses and returns its own result. The original Number stays unchanged.
 
-The precise promise is that HN preserves the chosen numeric domain and follows its documented rules. It is not a claim that every mathematical answer has a finite exact representation.
+```harbour
+local l_nChange Number  := -12.5000
+local l_iScale  Integer := l_nChange:!Abs():!Scale
+local l_lWhole  Boolean := l_nChange:!IsInteger
+```
+
+Here `l_iScale` is `4` and `l_lWhole` is `false`. The absolute value retains the scale of the original decimal. A value of `12.0000` would have the same scale and would pass the integer test.
+
+| Expression on `l_nChange` | Result |
+| --- | --- |
+| `:!Scale` | Retained decimal scale. A nonfinite or typed NULL Number has a NULL scale. |
+| `:!IsZero`, `:!IsPositive`, `:!IsNegative` | Tests for zero or sign. |
+| `:!IsFinite`, `:!IsInfinite`, `:!IsNaN` | Tests for finite and special values. |
+| `:!IsInteger` | Whether the value is mathematically integral. |
+| `:!Abs()`, `:!Floor()`, `:!Ceiling()` | Absolute value, greatest integer at or below the value, or least integer at or above it. Each returns a Number. |
+| `:!Round(2)`, `:!Truncate(2)` | Round or truncate to two decimal places. |
+| `:!Power(3)` | Raise the Number to an integral exponent. |
+
+The universal properties `:!IsNull` and `:!IsNotNull` test for the presence of a value. For a Number variable containing `NULL`, `:!IsNull` is true. The numeric classification tests are false.
+
+### Exact and rounded square roots
+
+A square root can be irrational even when the input is a small integer. The two native methods let the caller choose whether an approximate decimal result is acceptable. Both follow HN's [multiple-return rules](HarbourNova_Multiple_Returns_Developer_Overview.md).
+
+```harbour
+local l_nArea    Number := 6.2500
+local l_nSide    Number
+local l_errRoot  Error
+
+l_nSide,l_errRoot := l_nArea:!SquareRoot()   // 2.50 and NULL
+```
+
+For `6.2500` the exact result retains two decimal places. With an area of `2.00`, `:!SquareRoot()` returns `NULL` and an Error because no finite decimal represents the exact root. A caller that needs four decimal places can request them explicitly.
+
+```harbour
+l_nArea := 2.00
+l_nSide,l_errRoot := l_nArea:!SquareRootRounded(iDecimalPlaces = 4)
+if l_errRoot:!IsNull
+    ? l_nSide   // 1.4142
+else
+    ? l_errRoot:!Message
+endif
+```
+
+The named argument `iDecimalPlaces = 4` has the same meaning as the positional argument in `:!SquareRootRounded(4)`. The selector belongs to the method access. The parameter name stays unchanged.
+
+A negative finite operand produces a domain Error with either method. A typed NULL Number with valid options returns two NULLs. Check the input separately if a missing measurement has a business meaning.
 
 ## Precision and scale can express a business contract
 
@@ -242,10 +289,10 @@ For the common case of a nonnegative scale no greater than precision:
 For example:
 
 ```harbour
-local nAmount Number(10,2)
-nAmount := 12.345
+local l_nAmount Number(10,2)
+l_nAmount := 12.345
 
-// nAmount becomes 12.35.
+// l_nAmount becomes 12.35.
 ```
 
 `Number(10,2)` permits eight integer digits and two fractional digits. Assignment rounds halfway cases away from zero to the destination scale, then checks whether the result fits.
@@ -253,9 +300,9 @@ nAmount := 12.345
 By contrast:
 
 ```harbour
-local nUnrestricted Number := 12.345
+local l_nUnrestricted Number := 12.345
 
-// nUnrestricted retains exactly 12.345.
+// l_nUnrestricted retains exactly 12.345.
 ```
 
 The constrained destination is what requires rounding. Unconstrained `Number` does not arbitrarily reduce every value to two or four decimal places.
@@ -269,22 +316,22 @@ These declaration limits are separate from the much larger capacity of an uncons
 A rejected numeric store leaves the previous destination intact:
 
 ```harbour
-local nAmount Number(5,2) := 12.34
+local l_nAmount Number(5,2) := 12.34
 
 try
-   nAmount := 1000.00
-catch error HNError
-   // The new value does not fit Number(5,2).
-   // nAmount still contains exactly 12.34.
+    l_nAmount := 1000.00
+catch l_errRange HNError
+    ? l_errRange:!Message
+    ? l_nAmount   // Still 12.34
 endtry
 ```
 
 The same discipline matters for compound assignment. HN evaluates the complete arithmetic expression before applying the final destination contract:
 
 ```harbour
-local nAmount Number(5,2) := 1.00
+local l_nAmount Number(5,2) := 1.00
 
-nAmount += 0.004 + 0.004
+l_nAmount += 0.004+0.004
 
 // The exact candidate is 1.008.
 // One final constrained store produces 1.01.
@@ -308,8 +355,8 @@ The comparison does not depend on an allocation address or a private storage opt
 HN also implements exact mixed numeric comparison. It can compare a Number with an integer or Float according to their actual represented values, without first rounding the Number to a Float:
 
 ```harbour
-hn_Number(0.5) == hn_Float(0.5)   // True.
-hn_Number(0.1) == hn_Float(0.1)   // False.
+local l_lHalf  Boolean := hn_NewNumber(0.5) == hn_NewFloat(0.5)   // true
+local l_lTenth Boolean := hn_NewNumber(0.1) == hn_NewFloat(0.1)   // false
 ```
 
 One half is exactly representable in binary64; one tenth is not. This comparison capability is separate from arithmetic: mixed Number/Float calculations still require an explicit choice of domain.
@@ -324,28 +371,29 @@ The implemented public conversion family makes the numeric boundary explicit:
 
 | API | Purpose |
 | --- | --- |
-| `hn_Number(xValue)` | Convert a present fixed integer, Number, or Float to Number. |
-| `hn_Float(xValue)` | Explicitly convert a supported numeric value to binary64. |
+| `hn_NewNumber(xValue)` | Convert a present fixed integer, Number, or Float to Number. |
+| `hn_NewFloat(xValue)` | Explicitly convert a supported numeric value to binary64. |
+| `hn_NewSmallInteger(xValue)`, `hn_NewInteger(xValue)`, `hn_NewBigInteger(xValue)` | Convert a numeric value to the selected integer type with range and integrality checks. |
 | `hn_ConvertToNumber(...)`, `hn_ConvertToFloat(...)` | Attempt a numeric conversion, returning a Boolean and writing through the result reference. |
 | `hn_ConvertToSmallInteger(...)`, `hn_ConvertToInteger(...)`, `hn_ConvertToBigInteger(...)` | Attempt an exact checked conversion to the selected bounded integer type. |
-| `hn_ValueToText(number)` | Produce canonical decimal text that preserves the Number value and retained scale. |
+| `hn_ValueToText(xValue)` | Produce canonical decimal text that preserves the Number value and retained scale. |
 
-**The current `hn_Number()` constructor accepts numeric values. It is not a general decimal-text parser.** For example, `hn_Number("19.95")` is not a supported Text conversion. The attempted numeric conversions also require numeric input. A public text-parsing API is a separate boundary.
+The numeric constructors accept numeric input. Passing `"19.95"` to `hn_NewNumber()` fails because the argument is Text. Parsing a string of digits requires a separate operation.
 
 This does not affect source literals: writing `19.95` directly in HN source already creates an exact Number.
 
 ### Converting an existing Float
 
-`hn_Number(Float)` preserves the actual binary64 value exactly. It does not reinterpret the Float's friendly display text as the number a person originally intended.
+`hn_NewNumber(Float)` preserves the actual binary64 value exactly. It does not reinterpret the Float's friendly display text as the number a person originally intended.
 
 For example:
 
 ```harbour
-local fApproximate Float := hn_Float(0.1)
-local nImported Number := hn_Number(fApproximate)
+local l_fApproximate Float  := hn_NewFloat(0.1)
+local l_nImported    Number := hn_NewNumber(l_fApproximate)
 ```
 
-The exact decimal value imported into `nImported` is:
+The exact decimal value imported into `l_nImported` is:
 
 ```text
 0.1000000000000000055511151231257827021181583404541015625
@@ -353,7 +401,7 @@ The exact decimal value imported into `nImported` is:
 
 The conversion is faithful: it preserves the value that was actually in the Float. It cannot recover an original decimal value that was discarded during an earlier approximate conversion.
 
-Conversely, `hn_Float(Number)` explicitly rounds the exact value into binary64 using nearest-even rounding. Applications choose that boundary deliberately.
+Conversely, `hn_NewFloat(Number)` explicitly rounds the exact value into binary64 using nearest-even rounding. Applications choose that boundary deliberately.
 
 ### Attempting a conversion
 
@@ -366,11 +414,11 @@ hn_ConvertTo<Type>(xValue, @xResult [, @errError]) -> Boolean
 For an ordinary representability failure, they return false and preserve the result variable:
 
 ```harbour
-local iResult Integer := 7
-local lConverted Boolean := hn_ConvertToInteger(12.5, @iResult)
+local l_iResult    Integer := 7
+local l_lConverted Boolean := hn_ConvertToInteger(12.5,@l_iResult)
 
-// lConverted is false: 12.5 is not an exact Integer.
-// iResult remains 7.
+// l_lConverted is false because 12.5 has a fractional part.
+// l_iResult remains 7.
 ```
 
 An optional error result can describe that failure. Invalid argument contracts and resource or allocation failures still use canonical HNError handling; these functions are not a way to suppress every possible error.
@@ -397,7 +445,27 @@ All the intermediates in this example have finite exact decimal representations.
 
 An application that rounds the discounted line before calculating tax is applying a different policy and may obtain a different result. `Number` makes that policy explicit and reproducible by removing unintended binary representation error from the calculation.
 
-The implemented constrained assignment uses PostgreSQL-compatible rounding, with halfway cases rounded away from zero. Public APIs for explicitly choosing among rounding modes, including half even, remain planned functionality. The current core already lets an application choose where to impose a declared scale.
+When a declared scale requires rounding, HN rounds halfway cases away from zero. Use the optional second argument of `:!Round()` to select a rounding rule explicitly. For example, these two policies produce different amounts for the same halfway case.
+
+```harbour
+#include "hnnumeric.hnh"
+
+local l_nPrice Number := 12.345
+local l_nAway  Number := l_nPrice:!Round(2)
+local l_nEven  Number := l_nPrice:!Round(2,#[HN_NUMERIC_HALF_EVEN])
+```
+
+The default gives `12.35`. Half even gives `12.34` because the last retained digit is even. The original price stays `12.345`. The same seven modes apply to `:!SquareRootRounded()`.
+
+| Constant from `hnnumeric.hnh` | Rule |
+| --- | --- |
+| `HN_NUMERIC_HALF_AWAY_FROM_ZERO` | Nearest, with ties away from zero. This is the default. |
+| `HN_NUMERIC_HALF_EVEN` | Nearest, with ties to the even retained digit. |
+| `HN_NUMERIC_HALF_TOWARD_ZERO` | Nearest, with ties toward zero. |
+| `HN_NUMERIC_TOWARD_ZERO` | Discard the remaining digits toward zero. |
+| `HN_NUMERIC_AWAY_FROM_ZERO` | Increase the magnitude if any discarded digit is nonzero. |
+| `HN_NUMERIC_TOWARD_POSITIVE_INFINITY` | Round toward positive infinity. |
+| `HN_NUMERIC_TOWARD_NEGATIVE_INFINITY` | Round toward negative infinity. |
 
 ## Database parity that matters in application code
 
@@ -429,20 +497,18 @@ Likewise, writing a result back must respect the destination column. A value tha
 
 PostgreSQL alignment also does not mean every HN language rule is identical to SQL behavior. Special-value comparisons, NULL handling, error reporting, and other language rules remain explicitly defined by HN. Matching capacity provides the foundation; matching the relevant expression and conversion semantics is what makes an interchange reliable.
 
-## Next integration: Number in Cursors and Local SQL
+## Number in Cursors and Local SQL
 
-HN already has a Local SQL engine. Connecting the completed exact Number core to decimal Cursor transport, SQL expressions, and decimal aggregates is a separate integration step.
+A [Tensor](HarbourNova_Tensors_HN1_Developer_Article.md) can store exact Number cells. A Cursor can declare Number fields with independent precision and scale, preserve their values in records, and retain those constraints in schema descriptions. Its orders and scans can operate on those fields.
 
-A Cursor is a local structured collection of rows with named, typed columns. The intended Number integration preserves a decimal column's identity while HN filters, calculates, compares, groups, and aggregates its values.
-
-For example, consider a Cursor named `InvoiceLines`, where `UnitPrice` is Number and `Quantity` is an integer. This query illustrates the intended decimal integration:
+[Local SQL](HarbourNova_Local_SQL_Developer_Overview.md#precision-is-part-of-correctness) has a separate expression evaluator. Storing an exact decimal in a Cursor does not enable decimal SQL calculations or aggregates. The following query illustrates the **intended aggregate contract** for a future decimal query, with a Number unit price and integer quantity. It requires `SUM` support beyond the current evaluator.
 
 ```sql
-SELECT
-    CustomerId,
-    SUM(UnitPrice * Quantity) AS InvoiceTotal
-FROM InvoiceLines
-GROUP BY CustomerId;
+select CustomerId,
+       sum(UnitPrice*Quantity) as InvoiceTotal
+from InvoiceLines
+group by CustomerId
+into cursor
 ```
 
 The required decimal behavior is for `UnitPrice * Quantity` to remain Number and for the aggregate to return Number.
@@ -468,12 +534,10 @@ The core's value model is the foundation for several additional capabilities:
 
 | Area | Direction beyond the completed Number core |
 | --- | --- |
-| Cursor and Local SQL decimals | Native decimal transport, expression handling, result columns, and the appropriate aggregate contracts. |
+| Local SQL decimals | Extend decimal expression evaluation, result columns, and aggregate contracts over exact Cursor fields. |
 | Database and DataWharf adapters | Preserve exact decimal values and applicable precision/scale metadata on input and output. |
 | Persistence and reload | Preserve the semantic decimal value, retained scale, and special-value identity independently of private runtime storage. |
-| Tensor cells | Carry native Number values through the Tensor implementation and its supported storage paths. |
-| Advanced decimal math | Decimal square roots, exponentials, logarithms, and nonintegral powers with defined result precision and rounding. |
-| Selectable rounding APIs | Explicit application selection among the approved rounding modes. |
+| Advanced decimal math | Exponentials, logarithms, and nonintegral powers with defined result precision and rounding. |
 | Public decimal-text parsing | A separate parsing interface; current numeric constructors remain numeric-only. |
 | Additional compact storage | A possible inline small-coefficient path that preserves the existing public Number semantics. |
 
@@ -495,13 +559,13 @@ It is easy to judge a numeric type by the largest number it can hold. For most a
 
 The completed Number core addresses these concerns through the language's normal expressions and storage locations. Its capacity makes large values possible, its exact decimal arithmetic makes everyday calculations dependable, and its typed contracts make rounding and representability visible.
 
-The remaining Cursor, SQL, adapter, and persistence work extends that foundation across more of the application. The core already supplies the decimal values and operations those integrations need.
+The remaining SQL, adapter, and persistence work extends those guarantees across the rest of the application.
 
 **Number makes decimal accuracy a property of ordinary HN code—from the literal you write to the value you calculate, store, compare, and display.**
 
 ## References
 
-The implementation status above reflects the Number core integrated on October 27, 2026. Planned integrations are identified separately. The references below document the external database comparisons and floating-point background.
+The following references document the database comparisons and floating-point background.
 
 1. [PostgreSQL 18: Numeric Types][pg-numeric]
 2. [Microsoft SQL Server: decimal and numeric][sqlserver-numeric]

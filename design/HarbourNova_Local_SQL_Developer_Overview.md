@@ -6,9 +6,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # Local SQL in HarbourNova: bringing SQL to application data
 
-**Developer overview of the HN1 Local SQL programming model — updated October 31, 2026**
+**Developer overview of the HN1 Local SQL programming model — updated December 18, 2026**
 
-> **Scope:** This article describes the approved HN1 programming model. Some features, including Cursor sharing and storage optimizations, are still being completed. Current SQL type and result-object limits are identified where relevant.
+> This overview covers HN1 Local SQL, including the design for sharing completed Cursors. It distinguishes the data a Cursor can store from the expressions Local SQL can evaluate. The cross-Task examples describe ownership and publication rules. Each handoff requires support for the value being transferred.
 
 Database servers are very good at selecting, joining, and summarizing the data they manage. Applications often need another step: combine results from several queries, add information from another system, apply application logic, and produce the dataset required by a report, screen, export, or web response.
 
@@ -20,11 +20,11 @@ The value comes from the combination: SQL, typed local data, ordinary HN code, a
 
 ## What “Local SQL” means
 
-Local SQL executes inside the HN application against data that the application already holds. Names in `FROM` and `JOIN` resolve through the executing code's permitted WorkArea bindings. Local/formal bindings, visible retained bindings, and the owning application's globals participate according to scope. Library and HNB code retain their own boundaries; application globals are not a fallback namespace for their SQL. The query uses familiar SQL concepts such as `SELECT`, `FROM`, `WHERE`, joins, grouping, and ordering.
+Local SQL executes inside the HN application against data it already holds. A query can name an open WorkArea by its alias in `from` or `join`. It can also read a WorkArea held in a visible variable or parameter. The same visibility rules apply inside a library or HNB module, where the host application's globals remain private.
 
 The reference dialect is PostgreSQL, with a defined supported subset and selected HN extensions. Two useful extensions are optional `TYPE` declarations on output columns and the ability to reference a selected column's alias in `HAVING`.
 
-SQL is supplied as HN Text. It can be a fixed query, Text assembled by application code, or the output of a query builder. Application values are supplied through an ordinary binding Hash. The SQL specifies the result mode: `INTO CURSOR`, `INTO OBJECT`, or `INTO OBJECTS ARRAY`. The call supplies the actual receiving variable through `xResult=@destination`. Source names remain part of SQL; the HN compiler resolves the destination-variable expression under ordinary language visibility and reference-argument rules.
+SQL is supplied as HN Text. It can be a fixed query, Text assembled by application code, or the output of a query builder. Application values are supplied through an ordinary binding Hash. The SQL specifies the result mode: `INTO CURSOR`, `INTO OBJECT`, or `INTO OBJECTS ARRAY`. The call supplies the actual receiving variable through `xResult = @destination`. Source names remain part of SQL; the HN compiler resolves the destination-variable expression under ordinary language visibility and reference-argument rules.
 
 For example, a query can use `ListOfCustomers` and `ListOfOrders` even when those datasets came from different servers. Once materialized as Cursors and opened through those WorkAreas, their original locations are separate from the local relational operation.
 
@@ -53,13 +53,32 @@ HN separates the data from a particular navigation position:
 | --- | --- |
 | **Cursor** | The typed dataset: schema, records, field values, NULL states, and associated data structures. |
 | **WorkArea** | A navigation view over a Cursor, with its own current record position and active order. |
-| **Alias** | A name in a permitted scope that resolves through a binding to a WorkArea; a declared WorkArea binding can exist while its value is still NULL. |
+| **WorkArea alias** | A registered name such as `ListOfOrders` that identifies a view for record processing and Local SQL. |
+| **WorkArea variable** | A variable such as `l_waOrders` that holds a reference to a view or `NULL`. A typed declaration also makes its name available for scoped source lookup. |
 
 Separate WorkAreas can refer to the same Cursor while navigating independently. Moving one view to another record does not move the other view. Within one execution, two references to the same WorkArea still refer to the same navigation state. When Main and Tasks share published read-only Cursor data, each reader uses its own WorkArea.
 
-In everyday code, developers often call `ListOfCustomers` a Cursor name. More precisely, it is the WorkArea alias through which that Cursor is accessed. Local SQL resolves that name and obtains the underlying data automatically. The application does not supply a separate `aSources` collection or pass a Cursor handle to identify an already-open WorkArea.
+### Naming a WorkArea
 
-The examples use descriptive WorkArea names directly. SQL relation aliases remain available when useful, such as naming the two roles in a self-join, but short names are not required.
+The HarbourNova Application Coding Standard prefers descriptive PascalCase aliases such as `ListOfCustomers` and `ListOfOrders`. Use the alias in SQL and in `select`. During a `scan`, use it to qualify fields with `->`. Scope and datatype prefixes apply to ordinary variables.
+
+Suppose `l_curOrders` holds an existing Cursor and the alias `ListOfOrders` is available.
+
+```harbour
+local l_waOrders WorkArea := hn_CursorUse(l_curOrders,"ListOfOrders")
+```
+
+By default `hn_CursorUse()` opens and selects a new view. It registers `ListOfOrders` as the alias and returns the WorkArea to `l_waOrders`. Keep the returned reference alive while using the alias. The alias alone does not keep the view open.
+
+| Expression | What it uses |
+| --- | --- |
+| `select ListOfOrders` | The registered alias to select the view. |
+| `ListOfOrders->order_id` | The alias to qualify a field on the current record. |
+| `from ListOfOrders` | The alias as a Local SQL source. |
+| `l_waOrders:!RecordCount` | The WorkArea value to read a native property. |
+| `xResult = @l_waCustomerOrders` | A writable HN variable to receive a query result. |
+
+A query can also give a source a name using `as`. That name is local to the SQL statement. It creates no WorkArea, changes no selection and registers no alias for later HN statements.
 
 Local SQL reads its sources independently of their current WorkArea record pointers. A report query therefore does not have to inherit whichever record a screen or another routine last visited.
 
@@ -67,7 +86,7 @@ A materialized SQL result is independent of its input WorkAreas. The receiving v
 
 ## Cursor access: private read/write or shared read-only
 
-HN1 gives Cursor data two access states. An editable Cursor belongs to **one owner: Main or one Task**. Once the owner publishes the completed Cursor for sharing, **Main and Tasks may read it, and nobody may change its data**.
+The HN1 design gives an editable Cursor one owner, either Main or one Task. Once the owner publishes the completed Cursor, participating readers share a stable, read-only version.
 
 | Cursor state | Who may read its data? | Who may change its data? |
 | --- | --- | --- |
@@ -78,7 +97,7 @@ HN1 gives Cursor data two access states. An editable Cursor belongs to **one own
 
 The owner can build, read, and update its private Cursor through the available Cursor operations. Other executions cannot read that private dataset while it remains editable. Having a reference in a LOCAL, STATIC, or GLOBAL variable does not change this rule: the access restriction belongs to the Cursor data itself.
 
-Before publication, an explicit ownership handoff may transfer exclusive access to another execution. Read and write access move together; the handoff does not allow the old and new owners to use the private data at the same time.
+Any supported transfer of private ownership must move exclusive read and write access together. Simply storing a reference in another variable leaves ownership unchanged.
 
 ### Publish completed data for shared reading
 
@@ -104,7 +123,7 @@ For example, Main can publish a customer dataset for several reporting Tasks. A 
 
 ### Query-result assignment and shared publication are separate
 
-`hn_SQLSelect(..., xResult=@destination)` assigns a completed query result to an HN variable. That assignment does not itself publish a Cursor for cross-Task reading. An output written to a GLOBAL still follows the Cursor's access rules.
+`hn_SQLSelect(..., xResult = @destination)` assigns a completed query result to an HN variable. That assignment does not itself publish a Cursor for cross-Task reading. An output written to a GLOBAL still follows the Cursor's access rules.
 
 A query can read published input data and produce an independent result for its caller. Creating or assigning that result does not modify the input, make the published input editable, or replace the version held by other readers.
 
@@ -125,36 +144,45 @@ The query surface covers a substantial range of everyday relational work:
 | Define an output contract | Optional `TYPE` annotations on selected expressions. |
 | Inspect a query's output schema | `hn_SQLDescribe()` without executing its row expressions. |
 
-In the SQL-only examples below, `cSQL` denotes the complete SQL Text shown in the preceding block. The accompanying HN call supplies the destination and any required bindings. Check each call's return value before consuming its new result; later examples omit repetitive application-specific error handling.
+The HN snippets use the following locals as needed. In each SQL-only example, place the query in `l_cSQL`. The corresponding HN call supplies the destination and any required bindings.
 
-For example, given the local WorkAreas `ListOfCustomers` and `ListOfOrders`:
+```harbour
+local l_cSQL      Text
+local l_hBindings Hash
+local l_iRows     Integer
+local l_errSQL    Error
+```
+
+Check the row count before consuming the result. Later examples omit repeated error handling.
+
+The first query uses two open WorkAreas with the aliases `ListOfCustomers` and `ListOfOrders`.
 
 ```sql
-SELECT ListOfCustomers.customer_id AS CustomerId,
-       ListOfCustomers.customer_name AS CustomerName,
-       COUNT(ListOfOrders.order_id) AS OrderCount
-FROM ListOfCustomers
-LEFT JOIN ListOfOrders
-    ON ListOfOrders.customer_id = ListOfCustomers.customer_id
-GROUP BY CustomerId, CustomerName
-ORDER BY OrderCount DESC, CustomerId
-INTO CURSOR
+select ListOfCustomers.customer_id as CustomerId,
+       ListOfCustomers.customer_name as CustomerName,
+       count(ListOfOrders.order_id) as OrderCount
+from ListOfCustomers
+left join ListOfOrders
+    on ListOfOrders.customer_id = ListOfCustomers.customer_id
+group by CustomerId, CustomerName
+order by OrderCount desc, CustomerId
+into cursor
 ```
 
 The receiving variable and call are:
 
 ```harbour
-LOCAL ListOfCustomerOrderCounts WorkArea
+local l_waCustomerOrderCounts WorkArea
 
-nRows := hn_SQLSelect(cSQL, xResult=@ListOfCustomerOrderCounts)
+l_iRows := hn_SQLSelect(l_cSQL,xResult = @l_waCustomerOrderCounts)
 ```
 
-On success, `ListOfCustomerOrderCounts` contains one row per customer, including customers with no matching orders. Assuming `order_id` is non-NULL on actual orders, `COUNT(ListOfOrders.order_id)` reports zero for an unmatched customer. `COUNT(*)` would count the NULL-extended join row instead, which is a useful example of why normal SQL semantics matter locally too.
+On success, `l_waCustomerOrderCounts` contains one row per customer, including customers with no matching orders. Assuming `order_id` is non-NULL on actual orders, `COUNT(ListOfOrders.order_id)` reports zero for an unmatched customer. `COUNT(*)` would count the NULL-extended join row instead, which is a useful example of why normal SQL semantics matter locally too.
 
 The application can add:
 
 ```sql
-HAVING OrderCount > 5
+having OrderCount > 5
 ```
 
 before `ORDER BY` to keep only customers with more than five orders. HN makes the selected alias `OrderCount` available in `HAVING`.
@@ -165,41 +193,39 @@ The same approach applies to reconciliation, duplicate detection, exception list
 
 Application values are supplied through an ordinary Hash. Each key names a SQL binding, and its value supplies the corresponding native HN value. No separate input type declaration is required.
 
-Assuming `ListOfOrders` is already an open WorkArea and `iCustomerId` contains a non-NULL customer identifier, a typical call creates a local result:
+Suppose `ListOfOrders` is already open and `l_iCustomerId` contains a non-NULL customer identifier. The query selects the orders for that customer.
 
 ```harbour
-LOCAL ListOfCustomerOrders WorkArea
+local l_waCustomerOrders WorkArea
 
-cSQL := "SELECT ListOfOrders.order_id, ListOfOrders.customer_id " + ;
-        "FROM ListOfOrders " + ;
-        "WHERE ListOfOrders.customer_id = :customerId " + ;
-        "INTO CURSOR"
+l_cSQL := "select ListOfOrders.order_id, ListOfOrders.customer_id "+;
+          "from ListOfOrders "+;
+          "where ListOfOrders.customer_id = :customerId "+;
+          "into cursor"
 
-hBindings := { "customerId" => iCustomerId }
+l_hBindings := {"customerId" => l_iCustomerId}
+l_iRows := hn_SQLSelect(l_cSQL,hBindings = l_hBindings,xResult = @l_waCustomerOrders)
 
-nRows := hn_SQLSelect(cSQL, ;
-    hBindings=hBindings, ;
-    xResult=@ListOfCustomerOrders)
-
-IF nRows < 0
-    errSQL := hn_SQLLastError()
-    // Application-specific error handling uses errSQL.
-ENDIF
+if l_iRows < 0
+    l_errSQL := hn_SQLLastError()
+    ? l_errSQL:!Message
+endif
 ```
 
-The declaration registers `ListOfCustomerOrders` as a local WorkArea binding and initializes its value to NULL. The query reads `ListOfOrders`, materializes its result, and assigns a new WorkArea reference through `xResult=@ListOfCustomerOrders`. The output argument identifies the actual receiving variable even while its value is NULL. `hn_SQLSelect()` itself returns the number of result rows. A recoverable query failure returns `-1`, with the structured HN error available through `hn_SQLLastError()`. The output is a WorkArea; its separate `:CursorHandle` property exposes the underlying managed Cursor when needed.
+The query reads `ListOfOrders` and supplies a new, anonymous WorkArea through `xResult = @l_waCustomerOrders`. The receiver may initially contain NULL. A successful call returns the row count, including zero for a valid empty result. A recoverable failure returns `-1` and makes the Error available through `hn_SQLLastError()`.
 
 ### SQL names and HN variable names have separate roles
 
 | Part of the example | Meaning |
 | --- | --- |
-| `ListOfOrders.customer_id` | The field being compared. |
+| `ListOfOrders` | The registered WorkArea alias used in `from`. |
+| `ListOfOrders.customer_id` | The source field being compared. |
 | `:customerId` | The named placeholder in the SQL Text. |
 | `"customerId"` | The matching Hash key, without the leading colon. |
-| `iCustomerId` | The HN variable whose current value is supplied. |
-| `@ListOfCustomerOrders` | The assignable receiving variable, resolved as an HN reference argument. Its name is not part of the SQL Text. |
+| `l_iCustomerId` | The HN variable whose current value is supplied. |
+| `@l_waCustomerOrders` | The reference to the variable that receives the anonymous result. |
 
-The Hash key does not have to match the HN variable name. The same SQL can receive a value from a local variable, an object property, or a calculated expression. These names act as placeholders, with values bound directly through the native interface. Values are never pasted into the SQL Text, so quotes and other SQL-looking characters inside Text remain ordinary data.
+The query uses `ListOfOrders` for its source, `:customerId` for a value and `into cursor` for its result mode. The destination appears only in the HN call. The Hash value can come from a local variable, an object property or a calculated expression. Passing values through bindings keeps quotes and other SQL-looking characters inside Text as ordinary data.
 
 Constructing the Hash evaluates its value expressions. The query then captures the supplied scalar values before scanning records or invoking callbacks. Reassigning the original variable does not automatically change an existing Hash entry, and changing the Hash during execution does not change a value already captured by that query.
 
@@ -209,7 +235,7 @@ The SQL Text needs no terminating semicolon. The semicolons outside the quoted S
 
 There is no binding-side `"Type"` property. HN obtains the type from the supplied native value; this works even when the source variable itself has no explicit type declaration.
 
-An Integer remains an Integer. A Float remains a Float even when its current value is mathematically integral. Text containing digits remains Text. Supported adapters preserve the supplied value's type; the executor does not guess a type from the binding name or parse Text to make it resemble another type. The current scalar SQL subset supports Integer, Float, Boolean, Text, and NULL; native decimal Number integration remains separate work.
+An Integer remains an Integer. A Float remains a Float even when its value is mathematically integral. A Text value containing digits remains Text. The binding name supplies no conversion rule. Check the supported SQL expression types separately from the native field types described [below](#precision-is-part-of-correctness).
 
 A value's type and its original variable declaration are separate information. For example, the current length of a Text value does not reveal the maximum length allowed by the original declaration. Available declared metadata can be preserved internally, but ordinary bindings do not require the developer to repeat it in a descriptive record.
 
@@ -220,18 +246,18 @@ HN1 requires each supplied binding entry to contain a non-NULL native value, obj
 To select orders without a customer, write the condition directly:
 
 ```sql
-SELECT ListOfOrders.order_id, ListOfOrders.customer_id
-FROM ListOfOrders
-WHERE ListOfOrders.customer_id IS NULL
-INTO CURSOR
+select ListOfOrders.order_id, ListOfOrders.customer_id
+from ListOfOrders
+where ListOfOrders.customer_id is null
+into cursor
 ```
 
 Supply the output explicitly:
 
 ```harbour
-LOCAL ListOfOrdersWithoutCustomers WorkArea
+local l_waOrdersWithoutCustomers WorkArea
 
-nRows := hn_SQLSelect(cSQL, xResult=@ListOfOrdersWithoutCustomers)
+l_iRows := hn_SQLSelect(l_cSQL,xResult = @l_waOrdersWithoutCustomers)
 ```
 
 Use `IS NOT NULL` for the opposite test. An application that searches either for a particular customer or for missing customer identifiers chooses the appropriate SQL condition; only the first form needs the `customerId` binding.
@@ -240,25 +266,25 @@ This is a restriction on the supplied binding entry. NULL remains valid in sourc
 
 ## Function-local WorkAreas
 
-Local WorkAreas let a function own its temporary datasets using the same names in HN statements and SQL. They also let a helper receive a source dataset without depending on the caller's choice of alias.
+A function can retain a temporary result in a WorkArea variable and pass it to another routine. A named alias is useful when application code will select the view, scan its records or reuse the name in several queries.
 
 ### A declaration supplies a local name
 
 ```harbour
-LOCAL ListOfCustomerOrders WorkArea
+local l_waCustomerOrders WorkArea
 ```
 
-This declaration initializes the variable to NULL and registers `ListOfCustomerOrders` in the current function invocation's WorkArea namespace. No initializer is required. The type annotation constrains a non-NULL value to a WorkArea reference; NULL remains permitted.
+The declaration registers the local binding `l_waCustomerOrders` in the current invocation and initializes it to `NULL`. This lets a routine use that variable as a source once it holds a WorkArea. The declaration alone opens no view and registers no separate alias such as `ListOfCustomerOrders`.
 
-The declaration creates a binding, not a dataset. Until a WorkArea is assigned, there is no Cursor to query or traverse through that binding. The receiving slot is nevertheless available through `@ListOfCustomerOrders`. An output argument does not require an existing WorkArea or Cursor.
+The caller can pass `@l_waCustomerOrders` as an output argument immediately, even before the variable has a value.
 
 Typed WorkArea parameters participate in the same source-naming mechanism. Each invocation has its own local bindings, so recursive calls and separate functions can use readable names without colliding with one another. A declaration must still obey the rule against hiding a GLOBAL that is visible unqualified in that scope.
 
-Source-name resolution follows the executing code's permitted scopes: the applicable local/formal bindings, visible retained bindings, and owner-wide bindings. A nearer WorkArea binding remains authoritative even while its value is NULL. Attempting to use it as a source produces an error; lookup does not skip it to find a different populated binding. The no-shadowing rule separately rejects a local or retained declaration that would hide an unqualified-visible GLOBAL.
+A visible WorkArea binding takes precedence over a wider alias with the same name. If the binding contains `NULL`, source lookup fails there. HN never skips that binding to find a populated alias. The language separately forbids a narrower declaration that hides a visible application GLOBAL.
 
 ### A reference identifies the destination even while NULL
 
-`FROM ListOfOrders` resolves a source binding and reads its current WorkArea value. `INTO CURSOR` chooses the result representation, and `xResult=@ListOfCustomerOrders` identifies the receiving variable. Destination selection does not inspect the variable's initial NULL value or search for its name inside SQL Text.
+`FROM ListOfOrders` resolves a source binding and reads its current WorkArea value. `INTO CURSOR` chooses the result representation, and `xResult = @l_waCustomerOrders` identifies the receiving variable. Destination selection does not inspect the variable's initial NULL value or search for its name inside SQL Text.
 
 The compiler resolves the HN destination expression, its visibility, and its assignability. It constructs a reference to the correct invocation-local, retained, Task-specific, or global cell. The actual storage is selected for the executing invocation or Task as applicable. This is independent of whether the SQL is a literal or assembled at runtime.
 
@@ -270,50 +296,59 @@ A successful zero-row query still assigns a valid WorkArea with the result schem
 
 The native result form has one destination authority. `INTO CURSOR Name` is not the HN Cursor-output syntax, and supplying a name as well as `xResult` is rejected. A missing destination never implicitly creates a PUBLIC-style name or assigns a result in a wider scope.
 
-Failure prevents the engine from assigning a partial replacement. Independent callback assignments and concurrent application writes retain their normal effects; the query does not roll them back. The normal reference-lifetime and checked-assignment path remains responsible for safe output assignment, including shared STATIC or GLOBAL destinations.
+Failure prevents the engine from assigning a partial replacement. Independent callback assignments and concurrent application writes retain their normal effects. Local, STATIC and GLOBAL destinations all keep their ordinary assignment rules.
+
+### Giving a result a named view
+
+The [customer query](#passing-application-values-into-a-query) already supplies a usable WorkArea in `l_waCustomerOrders` on success. If later code needs the alias `ListOfCustomerOrders`, open a named view over the result's Cursor. This example assumes the alias is available and `l_iRows` still holds the return value from that query.
+
+```harbour
+if l_iRows >= 0
+    local l_waNamedOrders WorkArea := hn_CursorUse(l_waCustomerOrders:!CursorHandle,"ListOfCustomerOrders")
+
+    select ListOfCustomerOrders
+    scan all
+        ? ListOfCustomerOrders->order_id
+    endscan
+endif
+```
+
+The new view shares the result's records and has its own position. A successful empty result opens normally and the loop runs zero times. A failed query skips the block, even if the destination still holds an older result. Here `l_waNamedOrders` keeps the named view alive through the scan. For use beyond the block, retain the reference in the enclosing scope.
 
 ### Pass sources to a helper and return its local result
 
-The following function receives a WorkArea under the local name `ListOfSourceOrders`, uses it in SQL, and returns a locally created result:
+The helper receives a WorkArea in `par_waSourceOrders`. It gives that source the SQL name `ListOfSourceOrders` within the query. The helper can therefore work with any compatible view its caller supplies.
 
 ```harbour
-FUNCTION BuildCustomerOrders(ListOfSourceOrders WorkArea Required, ;
-                             iCustomerId Integer Required)
+function BuildCustomerOrders(par_waSourceOrders WorkArea Required,par_iCustomerId Integer Required) returns WorkArea
+local l_waCustomerOrders WorkArea
+local l_cSQL             Text
+local l_hBindings        Hash
+local l_iRows            Integer
 
-    LOCAL ListOfCustomerOrders WorkArea
-    LOCAL cSQL Text
-    LOCAL hBindings Hash
-    LOCAL nRows Integer
+l_cSQL := "select ListOfSourceOrders.order_id, ListOfSourceOrders.customer_id "+;
+          "from par_waSourceOrders as ListOfSourceOrders "+;
+          "where ListOfSourceOrders.customer_id = :customerId "+;
+          "into cursor"
 
-    cSQL := "SELECT ListOfSourceOrders.order_id, " + ;
-            "ListOfSourceOrders.customer_id " + ;
-            "FROM ListOfSourceOrders " + ;
-            "WHERE ListOfSourceOrders.customer_id = :customerId " + ;
-            "INTO CURSOR"
-
-    hBindings := { "customerId" => iCustomerId }
-
-    nRows := hn_SQLSelect(cSQL, ;
-        hBindings=hBindings, ;
-        xResult=@ListOfCustomerOrders)
-
-    IF nRows < 0
-        // hn_SQLLastError() provides the structured query error.
-        RETURN NULL
-    ENDIF
-
-    RETURN ListOfCustomerOrders
+l_hBindings := {"customerId" => par_iCustomerId}
+l_iRows := hn_SQLSelect(l_cSQL,hBindings = l_hBindings,xResult = @l_waCustomerOrders)
+if l_iRows < 0
+    // The caller can inspect hn_SQLLastError() before issuing another query.
+    return NULL
+endif
+return l_waCustomerOrders
 ```
 
-In a caller that already has a populated `ListOfOrders` and a non-NULL customer identifier:
+The caller can pass the WorkArea retained when it opened `ListOfOrders`, together with a non-NULL customer identifier.
 
 ```harbour
-LOCAL ListOfSelectedOrders WorkArea
+local l_waSelectedOrders WorkArea
 
-ListOfSelectedOrders := BuildCustomerOrders(ListOfOrders, iCustomerId)
+l_waSelectedOrders := BuildCustomerOrders(l_waOrders,l_iCustomerId)
 ```
 
-The same input WorkArea is known as `ListOfOrders` in the caller and `ListOfSourceOrders` in the helper. The helper's result is initially named `ListOfCustomerOrders`, then retained by the caller under `ListOfSelectedOrders`. Passing and returning these values does not rename another function's bindings or copy the rows merely to change the local name.
+The caller's `l_waOrders` and the helper's `par_waSourceOrders` refer to the same view. The alias `ListOfOrders` remains unchanged. The SQL name `ListOfSourceOrders` expires with the query. The helper returns its new result to `l_waSelectedOrders` without copying rows.
 
 The helper returns a WorkArea reference as an ordinary HN value. This is separate from `hn_SQLSelect()`, whose own return remains the numeric row count or `-1`. An empty successful result returns a valid WorkArea from this helper; a failed query returns NULL under the helper's stated error-handling choice.
 
@@ -323,15 +358,16 @@ An ordinary helper does not search its callers' private WorkArea namespaces. A g
 
 ### Names, references, and lifetime
 
-The three forms below have distinct roles:
+The following forms refer to different parts of the same operation.
 
 | Form | Meaning |
 | --- | --- |
-| `ListOfOrders` in an HN expression | The WorkArea value currently stored in that variable. |
-| `"ListOfOrders"` | Text containing a name; resolving it requires a WorkArea namespace. |
-| `@ListOfOrders` as a by-reference argument | The assignable variable slot; `hn_SQLSelect(..., xResult=@ListOfOrders)` can place a new WorkArea reference into it. |
+| `ListOfOrders` in `select ListOfOrders` | The registered WorkArea alias. |
+| `"ListOfOrders"` in `hn_CursorUse()` | The Text argument supplying that alias. |
+| `l_waOrders` in an HN expression | The WorkArea value held by the variable. |
+| `@l_waCustomerOrders` in the `xResult` argument | A reference to the variable that will receive the result. |
 
-The automatic alias is associated with the scoped binding. It is not a unique permanent name stored on the Cursor. Two local variables can hold the same WorkArea, and a function parameter can provide another local name for that view.
+A Cursor can have several views, each with its own alias. Two variables can also refer to a single view. Copying a reference creates no new view or alias.
 
 Local names disappear when their scope ends. Local references are released through normal scope cleanup, after applicable `FINALLY` handling. Returned or captured references and other owners can keep the WorkArea alive. A returned result is retained for the caller before the helper's local references are released.
 
@@ -352,7 +388,7 @@ The scope of a declaration controls name visibility. Its storage class controls 
 | LOCAL or a formal parameter | The permitted lexical scope of the current routine invocation | Invocation-local binding; a by-reference parameter refers to the supplied cell under normal lifetime rules. |
 | STATIC inside a routine or method | That routine or method's permitted scope | One retained cell for that declaration, shared across authorized Tasks. |
 | TASK STATIC inside a routine or method | That routine or method's permitted scope | A separate retained cell for each logical Task. |
-| STATIC outside routines in an `.hnp` file | Functions, methods, and event bodies defined in that source unit, subject to normal lexical rules | One source-unit-visible retained cell, shared across authorized Tasks. |
+| STATIC outside routines in an `.hnp` file | Functions, methods and accessors defined in that source unit, subject to normal lexical rules | One source-unit-visible retained cell, shared across authorized Tasks. |
 | TASK STATIC outside routines in an `.hnp` file | The same source-unit scope | A separate retained cell for each logical Task. |
 | LIBLOCAL STATIC | Authorized source units of the defining library | One retained cell owned by the admitted library instance and generation. |
 | LIBLOCAL TASK STATIC | Authorized source units of the defining library | A separate retained cell for each Task using that library instance. |
@@ -370,13 +406,13 @@ Declarations appear outside routines and can be distributed among the applicatio
 
 ```harbour
 // Customers.hnp
-GLOBAL ApplicationCustomers WorkArea
-GLOBAL ApplicationTitle Text := "Order Management"
+global g_waCustomers WorkArea
+global g_cApplicationTitle Text := "Order Management"
 
 // Orders.hnp
-GLOBAL ApplicationOrders WorkArea
-GLOBAL ApplicationOrderSummary WorkArea
-GLOBAL CompletedRequests Integer := 0
+global g_waOrders WorkArea
+global g_waOrderSummary WorkArea
+global g_iCompletedRequests Integer := 0
 ```
 
 These declarations do not need to be collected into one special `.hnp` file. Each global has one authoritative definition in its owning application scope. Other application source units use that declaration without repeating it or adding MEMVAR declarations.
@@ -391,30 +427,30 @@ The global cell belongs to one application runtime lifetime. Starting another Ta
 
 Two active definitions of the same global identifier in the same owner scope are an error, even when their types and initial values match. Identifier comparison follows HN's normal identifier rules. Only source units and conditional declarations selected for the target contribute to its declaration environment.
 
-HN also rejects an ordinary narrower variable declaration that would hide a GLOBAL visible unqualified in that scope. This includes LOCAL declarations, nested lexical locals, formal parameters, routine or file STATIC declarations, TASK STATIC declarations, and applicable owner-wide retained declarations. An application GLOBAL named `ApplicationOrders` therefore cannot be hidden by a same-named parameter in an application function.
+HN also rejects an ordinary narrower variable declaration that would hide a GLOBAL visible unqualified in that scope. This includes LOCAL declarations, nested lexical locals, formal parameters, routine or file STATIC declarations, TASK STATIC declarations, and applicable owner-wide retained declarations. An application GLOBAL named `g_waOrders` therefore cannot be hidden by a same-named parameter in an application function.
 
-The rule concerns visibility in the actual owner scope. A separately compiled library can use its own local `ApplicationOrders` because the application's global is not visible there. Field selectors, explicitly qualified object members, and SQL column aliases have their own resolution contexts; they do not become conflicting variable declarations merely because their spelling matches a global.
+The rule concerns visibility in the actual owner scope. A separately compiled library can use its own local `g_waOrders` because the application's global is not visible there. Field selectors, explicitly qualified object members, and SQL column aliases have their own resolution contexts; they do not become conflicting variable declarations merely because their spelling matches a global.
 
 These checks are independent of source-file order. They also apply to incremental builds. Adding a new GLOBAL can conflict with a declaration in an otherwise unchanged source unit, including a unit that has never referred to that global. The compiler's declaration information and build dependencies account for that change before cached compilation results are reused.
 
 ### SQL reads scoped sources and receives an explicit destination
 
-WorkArea source lookup follows the permitted lexical and owner environment: local bindings and parameters, applicable retained bindings, then the globals visible to that code. A registered NULL binding is an invalid source. Lookup does not skip it in search of a usable wider value. The no-hiding rule prevents narrower application declarations from concealing visible application globals in the first place.
+WorkArea source lookup checks the permitted local and parameter bindings, retained bindings and visible globals before wider registered aliases. A binding containing NULL stops the search. The no-hiding rule prevents narrower application declarations from concealing visible application globals.
 
-Only WorkArea bindings participate in this alias mechanism. Defining a global Text or Integer does not make its identifier a SQL data source, and SQL Text does not gain general reflection over ordinary variables.
+Only WorkArea bindings and open WorkArea aliases provide these sources. A global Text or Integer declaration gives SQL no access to the variable as a data source.
 
-A result destination is supplied through an actual reference argument. The following example executes within the source WorkArea's permitted owning execution. Given a populated `ApplicationOrders`, application code can assign a summary to its declared global:
+A result destination is supplied through an actual reference argument. The following example executes within the source WorkArea's permitted owning execution. Given a populated `g_waOrders`, application code can assign a summary to its declared global:
 
 ```harbour
-cSQL := "SELECT ApplicationOrders.customer_id, COUNT(*) AS OrderCount " + ;
-        "FROM ApplicationOrders " + ;
-        "GROUP BY ApplicationOrders.customer_id " + ;
-        "INTO CURSOR"
+l_cSQL := "select ApplicationOrders.customer_id, count(*) as OrderCount "+;
+          "from g_waOrders as ApplicationOrders "+;
+          "group by ApplicationOrders.customer_id "+;
+          "into cursor"
 
-nRows := hn_SQLSelect(cSQL, xResult=@ApplicationOrderSummary)
+l_iRows := hn_SQLSelect(l_cSQL,xResult = @g_waOrderSummary)
 ```
 
-The compiler identifies `ApplicationOrderSummary` as the receiving declaration. The runtime reaches its actual cell through the reference argument. The SQL executor resolves `ApplicationOrders` as a source in the application's permitted WorkArea scope. These operations have different purposes and need no duplicate destination name inside the SQL.
+In this scope example `g_waOrders` supplies the view. `ApplicationOrders` qualifies fields within the query. HN assigns the result to `g_waOrderSummary` through the reference argument. Neither name in the SQL identifies the receiving variable.
 
 The newly created WorkArea becomes the global's value only through successful output assignment. A zero-row result still supplies a valid schema-bearing WorkArea. Assigning the new reference does not rebind the Cursor inside the previous WorkArea, redirect other holders of that view, or publish the new Cursor for cross-Task reading.
 
@@ -439,16 +475,14 @@ Separate operations remain separate. A read followed by arithmetic and assignmen
 Within a WorkArea's permitted owning execution, code that needs to keep using the same reference after checking it can capture that reference once in a distinct local:
 
 ```harbour
-LOCAL OrdersView WorkArea
+local l_waOrdersView WorkArea := g_waOrders
 
-OrdersView := ApplicationOrders
-
-IF OrdersView != NULL
-    ? OrdersView:RecordCount
-ENDIF
+if l_waOrdersView:!IsNotNull
+    ? l_waOrdersView:!RecordCount
+endif
 ```
 
-The local keeps the WorkArea it acquired even if another Task later changes `ApplicationOrders`. This retains the view; it does not copy the dataset or create an independent record pointer. Capturing a reference does not grant a different Task permission to use that WorkArea. Readers in different executions use separate WorkAreas over published read-only Cursor data.
+The local keeps the WorkArea it acquired even if another Task later changes `g_waOrders`. This retains the view; it does not copy the dataset or create an independent record pointer. Capturing a reference does not grant a different Task permission to use that WorkArea. Readers in different executions use separate WorkAreas over published read-only Cursor data.
 
 GLOBAL does not publish private Cursor data or make a WorkArea usable from another execution. An editable Cursor still has one owner; a published Cursor has read-only data for all readers. Other collections, objects, and native resources retain their own sharing, access, and lifetime rules.
 
@@ -489,28 +523,30 @@ Inspection respects the caller's permitted owner scope. A membership snapshot ca
 
 ## SELECT, SCAN, and explicit field access
 
-Local SQL results participate in ordinary HN record processing. In this example, `ListOfOrders` is bound to a Cursor containing a field named `Number`:
+Suppose the application has opened `ListOfOrders` and retained the returned WorkArea in `l_waOrders`. The Cursor has a field named `Number`.
 
 ```harbour
-SELECT ListOfOrders
+select ListOfOrders
 
-SCAN ALL
+scan all
     ? ListOfOrders->Number
-ENDSCAN
+endscan
 ```
 
-`SELECT ListOfOrders` resolves the visible WorkArea binding and selects its current WorkArea. `SCAN ALL` traverses the applicable records from the beginning under the WorkArea's ordering and record-visibility rules. On each iteration, `ListOfOrders->Number` reads the field from the current record, and `?` prints that value to the normal standard-output stream.
+`select ListOfOrders` selects the named view. `scan all` starts at the beginning under the applicable ordering and visibility rules. On each iteration `ListOfOrders->Number` reads the field from the current record, and `?` prints the value.
 
-The same name resolution is used by `SELECT ListOfOrders`, `ListOfOrders->Number`, and SQL `FROM ListOfOrders`. No parentheses or additional source map are needed merely because the WorkArea is local.
+The same registered alias works in `select ListOfOrders`, `ListOfOrders->Number` and SQL `from ListOfOrders`.
 
-Field access is explicit. `->` identifies a field in a record; `:` identifies a native property or method on the WorkArea value. This prevents a data field from colliding with a WorkArea property:
+A field and a native property can share a name. If the current record has a field named `RecordCount`, the two reads have different meanings.
 
 ```harbour
-? ListOfOrders->RecordCount    // A data field named RecordCount
-? ListOfOrders:RecordCount     // The Cursor's record count
+? ListOfOrders->RecordCount   // Field in the current record
+? l_waOrders:!RecordCount     // Total records in the bound Cursor
 ```
 
-The source of a scan is retained for the traversal. Selecting another WorkArea in the body does not redirect its continuation; the originating WorkArea is restored as required for subsequent iterations and completion or unwind. A valid empty Cursor executes the body zero times. A local that still contains NULL is not a usable scan source.
+Use `->` for a field of the current record and `:!` for a native member. Use `:` for [application members](HarbourNova_HN1_Classes.md#application-and-native-members), including a projected row property such as `l_aoCustomerOrders[1]:OrderId`. The colon that introduces a SQL binding inside a query has a separate meaning.
+
+A scan retains its original WorkArea. Selecting another view in the body leaves the continuation on the original view, which HN restores on iteration, completion or unwind. A valid empty Cursor executes the body zero times. A local that still contains NULL cannot supply a scan source.
 
 ### Ordinary SCAN and explicit PRESCAN
 
@@ -521,11 +557,11 @@ PRESCAN prepares the ordered record identities, evaluates its preparation predic
 Records already deleted before preparation are excluded. If a prepared record is deleted before its scheduled visit, `ON DELETED ERROR` is the default; `ON DELETED SKIP` explicitly skips it. For example:
 
 ```harbour
-SELECT ListOfOrders
+select ListOfOrders
 
-SCAN PRESCAN ALL ON DELETED SKIP
+scan prescan all on deleted skip
     ? ListOfOrders->Number
-ENDSCAN
+endscan
 ```
 
 The deletion option applies to prepared records. It does not permit another Task to modify published data or turn unrelated errors into skipped records.
@@ -534,16 +570,16 @@ The two forms have different observable timing, so ordinary SCAN is not silently
 
 ## Read-only WorkArea properties
 
-WorkArea properties expose the navigation view and its underlying dataset directly:
+The following expressions use the WorkArea reference retained in `l_waOrders` when the application opened `ListOfOrders`. The two characters of `:!` must be adjacent. Read native properties without parentheses.
 
 | Property | Meaning |
 | --- | --- |
-| `ListOfOrders:WorkAreaNumber` | The numeric identifier of this WorkArea in its owning runtime registry. |
-| `ListOfOrders:RecordNumber` | The WorkArea's current record number under HN navigation rules. |
-| `ListOfOrders:RecordCount` | The total record count of the bound Cursor, or `-1` for an actual WorkArea with no usable Cursor bound. |
-| `ListOfOrders:CursorHandle` | A managed Cursor reference to the underlying dataset, or NULL when the WorkArea has no bound Cursor. |
+| `l_waOrders:!WorkAreaNumber` | The numeric identifier of this WorkArea in its owning runtime registry. |
+| `l_waOrders:!RecordNumber` | The WorkArea's current record number under HN navigation rules. |
+| `l_waOrders:!RecordCount` | The total record count of the bound Cursor, or `-1` for an actual WorkArea with no usable Cursor bound. |
+| `l_waOrders:!CursorHandle` | A managed Cursor reference to the underlying dataset, or NULL when the WorkArea has no bound Cursor. |
 
-These properties are read-only observations. Reading them does not select the WorkArea, move its record pointer, or copy its records. `:CursorHandle` returns a retained Cursor reference with normal ownership.
+These properties are read-only observations. Reading them does not select the WorkArea, move its record pointer, or copy its records. `:!CursorHandle` returns a retained Cursor reference with normal ownership.
 
 ### WorkAreaNumber identifies the view
 
@@ -553,11 +589,11 @@ Its scope is the owning runtime registry. A number does not make a local alias g
 
 ### Record position and record count answer different questions
 
-`:RecordNumber` reports the record number in the Cursor's navigation model. It is not the value of an application field such as `Number`, and it is not the number of iterations already completed by a scan. An active index can change visit order without making those concepts equivalent.
+`:!RecordNumber` reports the record number in the Cursor's navigation model. It is not the value of an application field such as `Number`, and it is not the number of iterations already completed by a scan. An active index can change visit order without making those concepts equivalent.
 
 Normal row-navigation boundaries distinguish position `0` for an unpositioned or before-first view from `N + 1` after the last record of a Cursor with `N` records. An empty Cursor remains at position `0`. Application code must not treat every position outside an actual record as the same state.
 
-`:RecordCount` reports the underlying Cursor's total record count independently of the view's position or active order. It does not count the rows remaining after the current position or the rows accepted by an arbitrary `SCAN FOR` predicate. Record retention and visibility continue to follow the Cursor's deletion policy.
+`:!RecordCount` reports the underlying Cursor's total record count independently of the view's position or active order. It does not count the rows remaining after the current position or the rows accepted by an arbitrary `SCAN FOR` predicate. Record retention and visibility continue to follow the Cursor's deletion policy.
 
 Two WorkAreas over the same Cursor therefore observe the same dataset while maintaining independent positions. For a published Cursor version, its records and record count remain unchanged. For private editable data, the owner's intervening operations can change the count; separate property reads do not combine several application operations into a transaction.
 
@@ -565,33 +601,35 @@ Two WorkAreas over the same Cursor therefore observe the same dataset while main
 
 These states have different meanings:
 
-| State | `:RecordCount` | `:CursorHandle` |
+| State | `:!RecordCount` | `:!CursorHandle` |
 | --- | --- | --- |
-| The variable contains NULL | Invalid NULL receiver; check the variable before property access. | Invalid NULL receiver; check the variable before property access. |
+| The variable contains NULL | No view to inspect. | No view to inspect. |
 | An actual WorkArea value has no usable Cursor bound | `-1`. | NULL. |
 | A WorkArea is bound to a valid empty Cursor | `0`. | A valid managed Cursor reference. |
 | A WorkArea is bound to a Cursor containing records | The record count. | A valid managed Cursor reference. |
 
-Allowing a variable to contain NULL does not make ordinary `:` access on NULL valid. Invalid NULL-receiver access follows HN's controlled runtime-error path. For a local binding, a status check can account for its initial state explicitly:
+The universal native property `:!IsNull` is safe even before a WorkArea has been assigned. Reading `:!RecordCount` or `:!CursorHandle` on a NULL receiver raises a runtime error. Check for the view first and then distinguish an unbound view from an empty result.
 
 ```harbour
-IF ListOfOrders == NULL
-    nRecordCount := -1
-ELSE
-    nRecordCount := ListOfOrders:RecordCount
-ENDIF
+if l_waOrders:!IsNull
+    ? "No WorkArea assigned"
+elseif l_waOrders:!RecordCount == -1
+    ? "WorkArea has no bound Cursor"
+else
+    ? l_waOrders:!RecordCount   // Zero is a valid result.
+endif
 ```
 
 The `-1` result distinguishes an actual unbound WorkArea from a valid empty dataset. It is not a substitute for every possible execution error. The same distinction applies to a retained WorkArea value whose Cursor binding has been closed or detached under its lifetime rules.
 
 ### CursorHandle exposes shared Cursor identity
 
-`:CursorHandle` returns a native value of type `Cursor`. It exposes neither a raw memory address nor a numeric storage handle that application code must manage.
+`:!CursorHandle` returns a native value of type `Cursor`. It exposes neither a raw memory address nor a numeric storage handle that application code must manage.
 
 For two bound WorkAreas, the following expression is true when both refer to the same logical Cursor storage:
 
 ```harbour
-ListOfOrders1:CursorHandle == ListOfOrders2:CursorHandle
+l_waOrders1:!CursorHandle == l_waOrders2:!CursorHandle
 ```
 
 WorkArea identity and Cursor identity answer separate questions:
@@ -607,23 +645,18 @@ Cursor equality here compares logical storage identity. It does not compare row 
 When an actual WorkArea can be unbound, check that a Cursor is present before interpreting equality as shared Cursor identity. Assuming the two WorkArea receivers themselves are non-NULL:
 
 ```harbour
-LOCAL curFirst Cursor
-LOCAL curSecond Cursor
-LOCAL lSameCursor
+local l_curFirst    Cursor  := l_waOrders1:!CursorHandle
+local l_curSecond   Cursor  := l_waOrders2:!CursorHandle
+local l_lSameCursor Boolean := false
 
-curFirst := ListOfOrders1:CursorHandle
-curSecond := ListOfOrders2:CursorHandle
-
-lSameCursor := .F.
-
-IF curFirst != NULL
-    lSameCursor := curFirst == curSecond
-ENDIF
+if l_curFirst:!IsNotNull
+    l_lSameCursor := l_curFirst == l_curSecond
+endif
 ```
 
 Two NULL values comparing equal do not establish that two views share a real Cursor.
 
-Retaining the returned Cursor keeps its storage alive independently of the original WorkArea. If that view is closed or rebound, a saved Cursor reference still owns the original dataset. Rebinding an existing WorkArea preserves the view's identity while a subsequent `:CursorHandle` access observes its newly bound Cursor.
+Retaining the returned Cursor keeps its storage alive independently of the original WorkArea. If that view is closed or rebound, a saved Cursor reference still owns the original dataset. Rebinding an existing WorkArea preserves the view's identity while a subsequent `:!CursorHandle` access observes its newly bound Cursor.
 
 Most application code can continue using readable WorkArea names. This explicit property supplies the underlying Cursor reference when an operation needs storage identity, ownership, or another view over the same dataset. Obtaining a reference does not grant cross-Task access to private data. An independent editable copy has a different Cursor identity, and publishing a replacement never redirects WorkAreas that retain the original.
 
@@ -636,20 +669,20 @@ Local SQL integrates with HN functions and object methods. Application-specific 
 An application that defines `CustomerLabel()` can use it to construct a display value:
 
 ```sql
-SELECT ListOfCustomers.customer_id AS CustomerId,
+select ListOfCustomers.customer_id as CustomerId,
        CustomerLabel(ListOfCustomers.customer_code,
                      ListOfCustomers.customer_name)
-           AS CustomerLabel TYPE Text(MaxLength = 160)
-FROM ListOfCustomers
-INTO CURSOR
+           as CustomerLabel type Text(MaxLength = 160)
+from ListOfCustomers
+into cursor
 ```
 
 The application receives the result through:
 
 ```harbour
-LOCAL ListOfCustomerLabels WorkArea
+local l_waCustomerLabels WorkArea
 
-nRows := hn_SQLSelect(cSQL, xResult=@ListOfCustomerLabels)
+l_iRows := hn_SQLSelect(l_cSQL,xResult = @l_waCustomerLabels)
 ```
 
 The function belongs to the application. The selected alias names its output column, and the optional `TYPE` annotation states that column's contract. Callable lookup follows the executing code's permitted function/module scope; the SQL does not grant access to otherwise hidden application declarations.
@@ -659,36 +692,34 @@ The function belongs to the application. The selected alias names its output col
 A Hash can also supply a function reference under a query-specific name:
 
 ```harbour
-hBindings := { "customerLabel" => @CustomerLabel }
+l_hBindings := {"customerLabel" => @CustomerLabel()}
 ```
 
 The SQL invokes the supplied function explicitly:
 
 ```sql
-SELECT ListOfCustomers.customer_id AS CustomerId,
+select ListOfCustomers.customer_id as CustomerId,
        :customerLabel(ListOfCustomers.customer_code,
                       ListOfCustomers.customer_name)
-           AS CustomerLabel TYPE Text(MaxLength = 160)
-FROM ListOfCustomers
-INTO CURSOR
+           as CustomerLabel type Text(MaxLength = 160)
+from ListOfCustomers
+into cursor
 ```
 
 The output is explicit here too:
 
 ```harbour
-LOCAL ListOfBoundCustomerLabels WorkArea
+local l_waBoundCustomerLabels WorkArea
 
-nRows := hn_SQLSelect(cSQL, ;
-    hBindings=hBindings, ;
-    xResult=@ListOfBoundCustomerLabels)
+l_iRows := hn_SQLSelect(l_cSQL,hBindings = l_hBindings,xResult = @l_waBoundCustomerLabels)
 ```
 
-Here, `:customerLabel(...)` means call the supplied callable with the SQL expression arguments. A plain scalar placeholder such as `:customerId` reads its supplied value. Supplying a function reference does not itself execute the function.
+In HN source, `@CustomerLabel()` saves a Callable. The empty parentheses belong to the reference. Inside the SQL Text, `:customerLabel(...)` invokes that Callable with the column values. A scalar placeholder such as `:customerId` simply reads its supplied value.
 
 This differs from putting a function call on the right-hand side while constructing the Hash:
 
 ```harbour
-hBindings := { "customerId" => CurrentCustomerId() }
+l_hBindings := {"customerId" => CurrentCustomerId()}
 ```
 
 `CurrentCustomerId()` runs when that Hash is constructed, and the Hash stores its result. Reusing the Hash does not automatically call the function again. Under the binding rule, that stored result must be non-NULL.
@@ -698,34 +729,32 @@ hBindings := { "customerId" => CurrentCustomerId() }
 An application can supply an object directly:
 
 ```harbour
-hBindings := { ;
-    "customerId" => iCustomerId, ;
-    "orderFormatter" => oOrderFormatter ;
+l_hBindings := {;
+    "customerId"     => l_iCustomerId,;
+    "orderFormatter" => l_oOrderFormatter;
 }
 ```
 
 The SQL then uses the bound receiver and the method name:
 
 ```sql
-SELECT ListOfOrders.order_id AS OrderId,
+select ListOfOrders.order_id as OrderId,
        :orderFormatter:FormatOrder(ListOfOrders.order_id)
-           AS OrderLabel TYPE Text(MaxLength = 160)
-FROM ListOfOrders
-WHERE ListOfOrders.customer_id = :customerId
-INTO CURSOR
+           as OrderLabel type Text(MaxLength = 160)
+from ListOfOrders
+where ListOfOrders.customer_id = :customerId
+into cursor
 ```
 
 The application supplies the typed receiving variable:
 
 ```harbour
-LOCAL ListOfFormattedCustomerOrders WorkArea
+local l_waFormattedCustomerOrders WorkArea
 
-nRows := hn_SQLSelect(cSQL, ;
-    hBindings=hBindings, ;
-    xResult=@ListOfFormattedCustomerOrders)
+l_iRows := hn_SQLSelect(l_cSQL,hBindings = l_hBindings,xResult = @l_waFormattedCustomerOrders)
 ```
 
-The Hash key is `"orderFormatter"`. `FormatOrder` is the method selected on that object; the application does not need a separate Hash entry for every method. HN's normal method visibility, argument rules, synchronization behavior, and errors continue to apply.
+In `:orderFormatter:FormatOrder(...)`, the first colon selects the binding under the Hash key `"orderFormatter"`. The second calls the application's `FormatOrder` method on that object. Keep both single colons. HN's normal method visibility, argument, synchronization and error rules apply.
 
 The receiver is retained for the query's lifetime. Retention keeps the object alive without freezing its mutable state. A non-NULL object may contain nullable properties, and a method with a nullable return contract may return NULL.
 
@@ -748,21 +777,21 @@ These declarations belong to the output schema. They are independent of the simp
 An annotation follows an explicit output alias:
 
 ```sql
-SELECT ListOfCustomers.customer_id AS CustomerId TYPE Integer NOT NULL,
-       ListOfCustomers.customer_code AS CustomerCode
-           TYPE Text(ASCII, MaxLength = 12) NOT NULL,
-       ListOfCustomers.customer_name AS CustomerName
-           TYPE Text(MaxLength = 120, MaxStorageBytes = 480)
-FROM ListOfCustomers
-INTO CURSOR
+select ListOfCustomers.customer_id as CustomerId type Integer not null,
+       ListOfCustomers.customer_code as CustomerCode
+           type Text(ASCII, MaxLength = 12) not null,
+       ListOfCustomers.customer_name as CustomerName
+           type Text(MaxLength = 120, MaxStorageBytes = 480)
+from ListOfCustomers
+into cursor
 ```
 
 The receiving binding is supplied by the HN call:
 
 ```harbour
-LOCAL ListOfValidatedCustomers WorkArea
+local l_waValidatedCustomers WorkArea
 
-nRows := hn_SQLSelect(cSQL, xResult=@ListOfValidatedCustomers)
+l_iRows := hn_SQLSelect(l_cSQL,xResult = @l_waValidatedCustomers)
 ```
 
 These declarations make several promises explicit:
@@ -771,7 +800,7 @@ These declarations make several promises explicit:
 - `CustomerCode` contains ASCII Text, with a maximum of 12 TextChars, and cannot be NULL.
 - `CustomerName` contains Text subject to both a logical length limit and a separate storage-byte limit.
 
-The supported explicit SELECT type names are `Integer`, `Float`, `Boolean`, and `Text`. Text uses UTF-8 by default and accepts the optional `UTF8`, `ASCII`, `MaxLength`, and `MaxStorageBytes` properties. A `NOT NULL` suffix adds an explicit NULL restriction.
+The explicit `TYPE` clause supports `Integer`, `Float`, `Boolean` and `Text`. Text defaults to UTF-8 and accepts `UTF8`, `ASCII`, `MaxLength` and `MaxStorageBytes`. Use `NOT NULL` to require a present value. A direct field projection can preserve additional native types without spelling a `TYPE` clause.
 
 ### A checked promise
 
@@ -798,17 +827,17 @@ The two properties let an application express both concerns directly. HN does no
 When a query directly selects a field, its declared value metadata follows that field into the result, including applicable type, NULL, and length information.
 
 ```sql
-SELECT ListOfCustomers.customer_name AS CustomerName
-FROM ListOfCustomers
-INTO CURSOR
+select ListOfCustomers.customer_name as CustomerName
+from ListOfCustomers
+into cursor
 ```
 
 The result is received with:
 
 ```harbour
-LOCAL ListOfCustomerNames WorkArea
+local l_waCustomerNames WorkArea
 
-nRows := hn_SQLSelect(cSQL, xResult=@ListOfCustomerNames)
+l_iRows := hn_SQLSelect(l_cSQL,xResult = @l_waCustomerNames)
 ```
 
 Renaming the field does not make it lose its type contract. This remains true when the query returns no rows, or when every selected value is NULL. The schema comes from declarations rather than from inspecting the first row or measuring the longest value currently present.
@@ -845,10 +874,10 @@ HN's Cursor and native type model is designed for broad parity with the common d
 | `Boolean` | Boolean values, with NULL represented separately where allowed. |
 | Unicode `Text` | Text identity, encoding information, and applicable character/storage constraints. |
 | `Raw` and bit strings | Binary bytes or logical bits, without treating them as character text. |
-| Date, time, timestamps, and zoned forms | The distinction between a calendar date, a time, a local timestamp, and a zoned temporal value. |
-| Intervals | A temporal quantity with its own semantics. |
+| `Date`, `Time`, `Timestamp` and `TimestampTZ` | A calendar day, a time of day, a civil timestamp or an instant with a recorded offset. |
+| `Duration` and `Interval` | Exact elapsed nanoseconds or a calendar quantity with distinct month, day and time components. |
 | UUID | Identifier semantics rather than an arbitrary display string. |
-| JSON | Structured JSON meaning and relevant backend representation information. |
+| `Json` | A structured value. An adapter handles any distinction between backend `json` and `jsonb` columns. |
 | NULL | Absence of a value, distinct from zero, false, empty text, and defaults. |
 
 This table describes the broader Cursor/native type model. The supported mappings and operators remain explicit: a type being representable in a Cursor does not imply that every SQL operation is defined for it. The scalar Local SQL examples in this article use Integer, Float, Boolean, Text, and NULL.
@@ -859,7 +888,9 @@ PostgreSQL distinguishes exact `numeric` values from approximate floating-point 
 
 The same principle applies to identifiers. A key should retain its exact value throughout retrieval, local storage, comparison, and joining. It should not depend on the accidental precision of an intermediate representation.
 
-**Current SQL boundary:** The native Number type is implemented in the language, while its full Local SQL integration remains separate work. The current SQL evaluator supports its documented Integer/Float subset, uses Float for division, and does not yet support `SUM` or `AVG`. The broader type model described here is the integration goal; applications should use the operators and result types supported by the SQL engine they are running.
+A Cursor can store an exact [Number](HarbourNova_HN1_Number_Data_Type.md) with precision from 1 to 1000 and a signed scale from −1000 to 1000. A negative scale rounds to the left of the decimal point. The field description carries both values.
+
+Check the SQL operator separately. The Local SQL numeric evaluator covers the Integer and Float subset and uses Float for division. Decimal SQL expressions and the `SUM` and `AVG` aggregates remain separate work. Where exactness matters, keep the calculation in HN Number arithmetic or use a suitable exact backend operation.
 
 ### NULL and time retain their meaning
 
@@ -867,37 +898,38 @@ Local SQL preserves NULL values retrieved from a backend, produced by an outer j
 
 This SQL behavior is distinct from the HN1 rule that input binding entries themselves must be non-NULL. A nullable source column retains its declared type even when every stored value is NULL, and a named result WorkArea retains its schema when no rows match.
 
-Temporal fidelity likewise requires explicit distinctions. A date is different from a timestamp, and a local timestamp differs from an instant interpreted with time-zone rules. Backend mappings must preserve the information actually supplied by the source. For example, PostgreSQL `timestamptz` does not retain the originally entered time-zone name; an adapter cannot reconstruct metadata the server no longer holds. See [PostgreSQL's date/time types](https://www.postgresql.org/docs/18/datatype-datetime.html).
+In-memory Cursors support all six [temporal types](HarbourNova_HN1_Temporal_Data_Types_Developer_Overview.md). An ordinary projection preserves a temporal field and its NULL state. Temporal arithmetic, grouping and specialized functions each need their own SQL support.
+
+An adapter can preserve only the information supplied by the source. For example, PostgreSQL `timestamptz` does not retain the originally entered time-zone name. See [PostgreSQL's date/time types](https://www.postgresql.org/docs/18/datatype-datetime.html).
 
 ### Broad parity keeps backend differences visible
 
-Backend systems still have their own domains, collations, specialized types, extensions, and representation rules. JSON is a useful example: PostgreSQL `json` and `jsonb` preserve different aspects of the original representation. See [PostgreSQL's JSON documentation](https://www.postgresql.org/docs/18/datatype-json.html).
+HN uses a single `Json` datatype. In PostgreSQL, `json` and `jsonb` preserve different aspects of the original representation. Where a round trip depends on those differences, the adapter needs the backend column's mapping. See [PostgreSQL's JSON documentation](https://www.postgresql.org/docs/18/datatype-json.html).
 
 HN's advantage is a rich common model with explicit mappings. The application can retain the meaning needed for local work and deliberate writeback, while handling backend-specific details where they belong.
 
 ## Jobs and Tasks: acquire independent datasets concurrently
 
-Many useful local queries depend on several independent backend requests. Jobs and Tasks let HN overlap that acquisition work. A Job coordinates a group of Tasks; each Task performs its own operation and has its own completion or error outcome. Concurrency limits keep the number of active requests appropriate for the application and its servers.
+Independent database requests can overlap. In HN's multithreaded runtime a **Batch** groups Job descriptions. Each Job admitted for execution becomes a Task Run. The caller can limit concurrency to respect the available connections and database capacity.
 
-Consider a customer-service report:
+For a customer-service report, the application might use three PostgreSQL queries.
 
-| Task | Example source | WorkArea name in the consuming context |
+| Job | Requested data | WorkArea alias in the consuming context |
 | --- | --- | --- |
-| Retrieve customer details | PostgreSQL CRM database | `ListOfCustomers` |
-| Retrieve orders for the reporting period | SQL Server order system | `ListOfOrders` |
-| Retrieve open support tickets | MariaDB service system | `ListOfTickets` |
+| Customers | Customer identifiers and display names | `ListOfCustomers` |
+| Orders | Orders for the reporting period | `ListOfOrders` |
+| Tickets | Support tickets and their current status | `ListOfTickets` |
 
-These are illustrative source choices, using the application's supported backend adapters. The local relational work is independent of which backend supplied each dataset.
+`hn_RunJobs()` waits for completion, returns a summary and writes outcomes to the descriptor Hashes. `hn_StartJobs()` returns an `HNBatchRun`. With that control the caller can wait using `hn_WaitJobs()` and inspect the outcome Hashes using `hn_GetJobResults()`. The Array follows descriptor order, so a fast response from the ticket query cannot take the place of the customer result. An observation made early can still contain unfinished Jobs.
 
-The HN1 sharing model gives this workflow a clear sequence:
+The Cursor sharing design separates completion from the transfer of data.
 
-1. Each Task retrieves and prepares its dataset privately.
-2. A completed dataset is published read-only before other executions read it.
-3. The Job coordinates completion and handles failures.
-4. Main, or another consuming Task, receives the published Cursor references and establishes its own WorkAreas and local source names.
-5. Local SQL reads those published datasets and produces an independent result for the report or response.
+1. Each Task prepares its dataset privately and publishes a completed read-only version for other readers.
+2. The caller checks the outcomes of all required Jobs, including failures and cancellation.
+3. Each consumer that receives published data through a supported handoff establishes its own WorkAreas and source names.
+4. Local SQL reads those views and materializes an independent report.
 
-Several consumers can read the same published datasets. Each uses its own WorkAreas, so their record positions and active-order choices remain independent. A Task that needs to change a published dataset works on a new private copy; it cannot change records that another reader is using.
+A Batch result alone grants no access to a private WorkArea. Each reader controls its own record position and order. A reader needing edits creates a separate private copy.
 
 Materializing results separates the local data from the backend connections used to fetch it. Publishing a Cursor does not share a connection or transaction. It also does not create an atomic snapshot across separate database servers; reports that need a common cutoff must establish the appropriate source-query or transaction rules.
 
@@ -909,52 +941,57 @@ When requests are independent and resources permit, acquisition can approach the
 
 ## Combining the results without multiplying records
 
-Once the three datasets are available through the consuming context's WorkAreas, the application can build a local processing pipeline.
+The consuming routine opens `ListOfCustomers`, `ListOfOrders` and `ListOfTickets` over the three datasets and retains their WorkArea references.
 
-The customer/order query shown earlier creates `ListOfCustomerOrderCounts`. A second query produces one ticket summary per customer:
+The earlier customer and order query puts one summary per customer in `l_waCustomerOrderCounts`. A second query counts open tickets by customer.
 
 ```sql
-SELECT ListOfTickets.customer_id AS CustomerId,
-       COUNT(*) AS OpenTicketCount
-FROM ListOfTickets
-WHERE ListOfTickets.status = :openStatus
-GROUP BY ListOfTickets.customer_id
-INTO CURSOR
+select ListOfTickets.customer_id as CustomerId,
+       count(*) as OpenTicketCount
+from ListOfTickets
+where ListOfTickets.status = :openStatus
+group by ListOfTickets.customer_id
+into cursor
 ```
 
 The application supplies the parameter and output:
 
 ```harbour
-LOCAL ListOfTicketCounts WorkArea
+local l_waTicketCounts WorkArea
 
-hBindings := { "openStatus" => "Open" }
+l_hBindings := {"openStatus" => "Open"}
 
-nRows := hn_SQLSelect(cSQL, ;
-    hBindings=hBindings, ;
-    xResult=@ListOfTicketCounts)
+l_iRows := hn_SQLSelect(l_cSQL,hBindings = l_hBindings,xResult = @l_waTicketCounts)
 ```
 
-This assumes `"Open"` is the status value used by that source. The native Text value supplies its type. After both summaries succeed, the next query reads their WorkArea bindings directly:
+This assumes the source uses `"Open"` for an open ticket. After both queries succeed, the application can use the two results in a join. To make both summaries available by name to this and later queries, open the named views once and retain the two references.
+
+```harbour
+local l_waOrderSummary  WorkArea := hn_CursorUse(l_waCustomerOrderCounts:!CursorHandle,"ListOfCustomerOrderCounts")
+local l_waTicketSummary WorkArea := hn_CursorUse(l_waTicketCounts:!CursorHandle,"ListOfTicketCounts")
+```
+
+The final query can now use both aliases directly.
 
 ```sql
-SELECT ListOfCustomerOrderCounts.CustomerId,
+select ListOfCustomerOrderCounts.CustomerId,
        ListOfCustomerOrderCounts.CustomerName,
        ListOfCustomerOrderCounts.OrderCount,
        ListOfTicketCounts.OpenTicketCount
-FROM ListOfCustomerOrderCounts
-LEFT JOIN ListOfTicketCounts
-    ON ListOfTicketCounts.CustomerId = ListOfCustomerOrderCounts.CustomerId
-ORDER BY ListOfCustomerOrderCounts.OrderCount DESC,
+from ListOfCustomerOrderCounts
+left join ListOfTicketCounts
+    on ListOfTicketCounts.CustomerId = ListOfCustomerOrderCounts.CustomerId
+order by ListOfCustomerOrderCounts.OrderCount desc,
          ListOfCustomerOrderCounts.CustomerId
-INTO CURSOR
+into cursor
 ```
 
 Its receiving variable is:
 
 ```harbour
-LOCAL ListOfCustomerServiceSummary WorkArea
+local l_waCustomerServiceSummary WorkArea
 
-nRows := hn_SQLSelect(cSQL, xResult=@ListOfCustomerServiceSummary)
+l_iRows := hn_SQLSelect(l_cSQL,xResult = @l_waCustomerServiceSummary)
 ```
 
 Each summary has at most one row per customer, so their join preserves that intended result shape. A customer with no matching ticket summary has NULL in `OpenTicketCount`; the presentation or an explicit application transformation can supply zero when that is the required report convention.
@@ -965,7 +1002,7 @@ Every intermediate result remains a normal named WorkArea over local Cursor data
 
 ## Results remain useful to ordinary HN code
 
-The SQL Text selects the result representation. Every result mode supplies its value through an actual HN receiving variable passed as `xResult=@destination`.
+The SQL Text selects the result representation. Every result mode supplies its value through an actual HN receiving variable passed as `xResult = @destination`.
 
 | Result mode | Application result | Output-reference argument | Successful execution return |
 | --- | --- | --- | --- |
@@ -975,13 +1012,13 @@ The SQL Text selects the result representation. Every result mode supplies its v
 
 The exact Array-mode spelling is `INTO OBJECTS ARRAY`. A recoverable execution error returns `-1` through the established structured-error path.
 
-Read-only DataObjects describe the current result implementation. The approved future direction allows validated editing of typed, NULL-aware pseudo-properties with explicit backend persistence. Row identity, mappings, change tracking, transactions, conflicts, and joined or computed fields still need their detailed update contracts. Assigning a property will not silently update a backend.
+Local SQL returns read-only DataObject snapshots. A row keeps its typed values after the source WorkArea closes. Reading a projected property has no effect on the backend. Editing, change tracking and persistence require a separate interface.
 
 ### WorkArea results
 
 A WorkArea result is a natural choice when subsequent work needs schema inspection, record navigation, indexes, or another Local SQL operation. Its declared HN binding supplies a source name after the successful output assignment. Application code can also pass or return the WorkArea as an ordinary native value.
 
-`hn_SQLSelect()` returns the row count and assigns the WorkArea through `xResult`. It does not return a raw Cursor storage handle. A separate `:CursorHandle` access obtains the managed Cursor reference when needed.
+`hn_SQLSelect()` returns the row count and assigns the WorkArea through `xResult`. It does not return a raw Cursor storage handle. A separate `:!CursorHandle` access obtains the managed Cursor reference when needed.
 
 All output assignments follow the receiving variable's ordinary type, ownership, and storage rules. Successful assignment replaces its current reference, and other owners of the previous view retain their view. A result assigned to a local, retained, or global destination has the lifetime of its actual owners. There is no implicit SQL-created wider-scope name.
 
@@ -989,13 +1026,12 @@ The output is assigned after successful execution and materialization. The engin
 
 ### Reusing the same variable as a source and destination
 
-A query can read the existing WorkArea and replace its receiving binding after successful materialization:
+A routine can also use a typed WorkArea variable as both source and destination. Here `l_waWorkingOrders` holds an earlier result. The SQL alias `ListOfWorkingOrders` lasts for this query only.
 
 ```harbour
-nRows := hn_SQLSelect( ;
-    "SELECT * FROM ListOfOrders " + ;
-    "WHERE ListOfOrders.customer_id IS NOT NULL INTO CURSOR", ;
-    xResult=@ListOfOrders)
+l_cSQL := "select * from l_waWorkingOrders as ListOfWorkingOrders "+;
+          "where ListOfWorkingOrders.customer_id is not null into cursor"
+l_iRows := hn_SQLSelect(l_cSQL,xResult = @l_waWorkingOrders)
 ```
 
 The executor resolves and retains the source before processing, creates an independent result, and assigns the new WorkArea only after success. It does not clear or rebind the source view before reading it. Other owners of the old WorkArea keep that view.
@@ -1007,31 +1043,52 @@ This protects source identity and lifetime. A published input Cursor remains unc
 For code that wants a collection of row objects, SQL selects `INTO OBJECTS ARRAY` and the call supplies the receiving variable:
 
 ```harbour
-cSQL := "SELECT ListOfOrders.order_id AS OrderId, " + ;
-        "ListOfOrders.customer_id AS CustomerId " + ;
-        "FROM ListOfOrders " + ;
-        "WHERE ListOfOrders.customer_id = :customerId " + ;
-        "INTO OBJECTS ARRAY"
+local l_aoCustomerOrders Array
 
-hBindings := { "customerId" => iCustomerId }
+l_cSQL := "select ListOfOrders.order_id as OrderId, "+;
+          "ListOfOrders.customer_id as CustomerId "+;
+          "from ListOfOrders "+;
+          "where ListOfOrders.customer_id = :customerId "+;
+          "into objects array"
 
-aCustomerOrders := NULL
-
-nRows := hn_SQLSelect(cSQL, ;
-    hBindings=hBindings, ;
-    xResult=@aCustomerOrders)
-
-IF nRows < 0
-    errSQL := hn_SQLLastError()
-    // Application-specific error handling uses errSQL.
-ENDIF
+l_hBindings := {"customerId" => l_iCustomerId}
+l_iRows := hn_SQLSelect(l_cSQL,hBindings = l_hBindings,xResult = @l_aoCustomerOrders)
+if l_iRows < 0
+    l_errSQL := hn_SQLLastError()
+    ? l_errSQL:!Message
+endif
 ```
 
-On success, `aCustomerOrders` contains one DataObject per result row. Its properties use the selected column names or aliases, here `OrderId` and `CustomerId`, and retain supported scalar types and NULL states. Zero rows produces an empty Array. A recoverable failure prevents assignment of a partial engine result.
+On success, `l_aoCustomerOrders` contains one DataObject per result row. Its properties use the selected column names or aliases, here `OrderId` and `CustomerId`, and retain supported scalar types and NULL states. A successful query with zero rows produces an empty Array. A recoverable failure prevents assignment of a partial engine result.
 
-The SQL string specifies the representation; `@aCustomerOrders` identifies the actual HN receiving variable. This is the same destination mechanism as Cursor mode. Ordinary scalar, object, and Array variable names are not discovered by looking for their spelling in SQL Text.
+The SQL string specifies the representation; `@l_aoCustomerOrders` identifies the actual HN receiving variable. This is the same destination mechanism as Cursor mode. Ordinary scalar, object, and Array variable names are not discovered by looking for their spelling in SQL Text.
 
-`INTO OBJECT` follows the same reference-destination pattern for a single logical row. Its zero-row result is NULL, which is valid output and independent of the non-NULL input-binding rule.
+### A result column named ClassName
+
+Suppose a training provider has opened a course schedule under the alias `ListOfCourses`. To display the first course by identifier, the application projects the title as `ClassName`.
+
+```harbour
+local l_oRow Object
+
+l_cSQL := "select ListOfCourses.course_title as ClassName "+;
+          "from ListOfCourses order by ListOfCourses.course_id "+;
+          "limit 1 into object"
+
+l_iRows := hn_SQLSelect(l_cSQL,xResult = @l_oRow)
+if l_iRows == 1
+    ? l_oRow:ClassName    // Course title from the projected column
+    ? l_oRow:!ClassName   // Runtime class of the row object
+elseif l_iRows == 0
+    ? "No courses"
+else
+    l_errSQL := hn_SQLLastError()
+    ? l_errSQL:!Message
+endif
+```
+
+The two reads are independent. A NULL course title remains NULL, with no fallback to the runtime class. The alias is valid even for an empty result. Column names must still be unique when compared without regard to ASCII letter case. The names `ClassH`, `ClassSel` and names beginning with `__` remain reserved.
+
+For `INTO OBJECT`, a successful empty query assigns `NULL` to `l_oRow`. A failed query returns `-1` and leaves the destination without an engine assignment. The `limit 1` here deliberately selects one course. Omit it when the query must detect unexpected duplicate rows.
 
 ## HNConvert: preserving behavior while making scope explicit
 
@@ -1046,7 +1103,9 @@ A statically named legacy destination such as:
 SELECT ... INTO CURSOR ListOfOrders
 ```
 
-maps to SQL ending in `INTO CURSOR` and an HN call supplying `xResult=@ListOfOrders`. The converter creates or uses an appropriate typed WorkArea declaration. A temporary local result can use LOCAL; a result retained across application routines can require a retained or GLOBAL binding. These declarations govern names and lifetime. Sharing the data across Main and Tasks additionally requires read-only publication and separate reader WorkAreas.
+maps to a query ending in `into cursor` and a call with `xResult = @l_waOrders`. On success, if later code uses `select ListOfOrders` or `ListOfOrders->order_id`, preserve that alias by opening a [named view](#giving-a-result-a-named-view) over `l_waOrders:!CursorHandle` and retaining the returned WorkArea for the required lifetime.
+
+When converting code that reuses an alias, account for any existing view, its current selection and other references. The chosen local, retained or GLOBAL variable must keep the intended view alive. Sharing across Main and Tasks additionally requires read-only publication and separate reader WorkAreas.
 
 A converter must not turn every legacy alias into a short-lived LOCAL. It must also detect duplicate global definitions and narrower declarations that would hide a visible GLOBAL. Distributed declarations are collected for the whole selected application before these checks are finalized.
 
@@ -1056,14 +1115,14 @@ Runtime-generated alias names, macro expressions, and arbitrary SQL Text need ex
 
 | Legacy intent | HN expression or treatment |
 | --- | --- |
-| Obtain a WorkArea/Cursor record count | Use the selected view's `:RecordCount`, with the required receiver-state checks. |
-| Obtain its current record number | Use `:RecordNumber`. |
+| Obtain a WorkArea/Cursor record count | Use the selected view's `:!RecordCount`, with the required receiver-state checks. |
+| Obtain its current record number | Use `:!RecordNumber`. |
 | Obtain the result-row count of a Local SQL query | Use the Integer returned by `hn_SQLSelect()`. |
 | Read VFP `_TALLY` | Preserve the last relevant command's processed/affected/result count; translate according to the command and its lifetime. |
 
 VFP `_TALLY` is not a universal synonym for a dataset's current record count. Its command-count role is documented in the [VFP SET TALK reference](https://vfphelp.com/vfp9/_5WN12PFMO.htm) and [SELECT reference](https://www.vfphelp.com/help/_5wn12penw.htm). For a successful SELECT, the return value from `hn_SQLSelect()` supplies the result-row count. Other commands require their own corresponding count contract.
 
-The native property names are `RecordCount` and `RecordNumber`. Changing these property names does not rename data fields, SQL output aliases, or unrelated Text values in the original application.
+During migration keep the names `RecordCount` and `RecordNumber` and use `:!` when reading them as native properties. Preserve `->RecordCount` for a field, `l_oReport:OrderCount` for an application property named `OrderCount`, and SQL aliases and placeholders as written.
 
 ### Global scope and module boundaries
 
@@ -1090,7 +1149,7 @@ For developers familiar with the xBase tradition of working with local datasets,
 
 ## Efficient storage for NULLs and repeated values
 
-Cursor storage will be optimized for datasets containing many NULL cells or repeated values. Examples include wide records with many optional fields and large result sets that repeatedly contain the same status, country, or category. These optimizations can reduce memory use where the data permits.
+Eligible in-memory Cursors use Tensor storage. The representation can keep NULL states separately and share storage for repeated values. A wide result with many missing fields or a report repeating the same status across thousands of records can benefit. The physical layout depends on the schema and storage policy.
 
 The application continues to see the same records, fields, exact values, and NULL states. NULL remains distinct from zero and empty Text. Developers use the same WorkAreas and SQL; they do not need to manage the internal storage representation. The amount of memory saved depends on the dataset.
 
