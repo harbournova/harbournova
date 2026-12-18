@@ -15,7 +15,7 @@ An application operation often produces more than one useful answer. Allocating 
 HarbourNova lets a function or method declare these related results directly. The caller receives them through **matching-target assignment**:
 
 ```harbour
-l_iAllocated, l_iBackordered := SplitStock(12, 7)
+l_iAllocated,l_iBackordered := SplitStock(12,7)
 ```
 
 `l_iAllocated` receives the first result and `l_iBackordered` receives the second. The function runs once. Its declaration gives the count, order and types of the results. The caller accounts for every position.
@@ -42,22 +42,27 @@ The benefit is a direct interface and explicit checks. It is not a promise that 
 Consider a helper that divides a requested quantity into the amount available now and the amount to backorder. This example assumes non-NULL, nonnegative quantities; its purpose is to demonstrate the result contract.
 
 ```harbour
+//======================================================================================================================
 function Main()
 local l_iAllocated   Integer
 local l_iBackordered Integer
 
-l_iAllocated,l_iBackordered := SplitStock(12,7)
+l_iAllocated,l_iBackordered := SplitStock(iRequested = 12,iAvailable = 7)
 
 ? l_iAllocated     // 7
 ? l_iBackordered   // 5
-return NULL
 
+return NULL
 //======================================================================================================================
-function SplitStock(par_iRequested Integer Required,par_iAvailable Integer Required) returns (Integer,Integer)
+// Returns the allocated quantity first and the backordered quantity second.
+function SplitStock(par_iRequested Integer Required,;
+                    par_iAvailable Integer Required) returns (Integer,Integer)
 if par_iRequested <= par_iAvailable
     return par_iRequested,0
 endif
+
 return par_iAvailable,par_iRequested-par_iAvailable
+//======================================================================================================================
 ```
 
 `returns (Integer,Integer)` declares exactly two result positions. Both normal return paths supply two expressions in the same order:
@@ -71,7 +76,7 @@ The variable names help readers understand the application, but the matching its
 
 `Required` means that the caller must supply the argument. It does not, by itself, express the example's non-NULL or nonnegative preconditions. Parameter contracts and application validation remain separate concerns.
 
-The semicolons in these examples continue an HN statement onto the next line. They are not statement terminators.
+The semicolon after the first parameter continues the declaration on the next line. The caller uses `iRequested` and `iAvailable` as argument names. HN removes the leading `par_` from each formal parameter name.
 
 ## Declaring a result contract
 
@@ -105,18 +110,19 @@ function ReadApplicationValue(par_lUseText Boolean Required) returns (Any,Error)
 if par_lUseText
     return "ready",NULL
 endif
-return 42,NULL
 
+return 42,NULL
 //======================================================================================================================
 function DemonstrateAnyResults()
 local l_xValue   Any
 local l_errValue Error
 
-l_xValue,l_errValue := ReadApplicationValue(false)
+l_xValue,l_errValue := ReadApplicationValue(lUseText = false)
 // l_xValue holds Integer 42. l_errValue is NULL.
 
-l_xValue,l_errValue := ReadApplicationValue(true)
+l_xValue,l_errValue := ReadApplicationValue(lUseText = true)
 // l_xValue now holds Text "ready". l_errValue is NULL.
+
 return NULL
 ```
 
@@ -154,13 +160,14 @@ l_lFound,l_iAvailable,l_cWarehouse := FindWarehouseStock(1)
 
 l_lFound,l_iAvailable,l_cWarehouse := FindWarehouseStock(99)
 // false, NULL, NULL
-return NULL
 
+return NULL
 //======================================================================================================================
 function FindWarehouseStock(par_iWarehouseId Integer Required) returns (Boolean,Integer,Text)
 if par_iWarehouseId == 1
     return true,7,"Main warehouse"
 endif
+
 return false,NULL,NULL
 ```
 
@@ -188,7 +195,7 @@ Provable declaration and count violations are rejected during compilation. Execu
 
 An exception is not a normal return. It follows HN's exception-handling rules and does not need to manufacture a result list.
 
-Ordinary single-result functions and methods retain their established bare-return and fallthrough behavior: they produce one NULL value through the normal return and cleanup path. The complete-list requirement applies to a declared multiple-result interface.
+In ordinary single-result functions and methods, HN treats a bare `return` or fallthrough as one NULL result. The application coding standard requires an explicit return on every normal path. Write `return NULL` when there is no meaningful single result. A multiple-result routine must supply the complete list.
 
 ## Receiving every position
 
@@ -199,7 +206,7 @@ Declare the receiving variables normally, then write a comma-separated list foll
 The right-hand side must be that call. This is invalid:
 
 ```harbour
-l_iAllocated, l_iBackordered := 7, 5
+l_iAllocated,l_iBackordered := 7,5
 ```
 
 Matching-target assignment does not introduce general parallel assignment of arbitrary expressions.
@@ -218,7 +225,7 @@ Using the earlier `SplitStock()` function and already declared Integer variables
 
 A discard counts as a position. An empty position or an omitted trailing target is not a way to shorten the receiving list.
 
-The exact identifier `_` is reserved for this purpose. It needs no declaration, stores no value, and can appear more than once because it has no variable identity. It cannot be declared or read as an ordinary variable, including as a catch binding. Longer identifiers such as `_temporary` and `customer_id` remain ordinary names; the Text value `"_"` remains ordinary data.
+The exact identifier `_` is reserved for this purpose. It needs no declaration, stores no value, and can appear more than once because it has no variable identity. It cannot be declared or read as an ordinary variable, including as a catch binding. Longer identifiers in existing code, such as `_temporary` and `customer_id`, remain ordinary names. A new application local would use a name such as `l_iCustomerId`. The Text value `"_"` remains ordinary data.
 
 This feature does not add a standalone `_ := expression` statement. Use a standalone call to ignore all of a call's results.
 
@@ -231,7 +238,7 @@ Each non-discard target must resolve to a distinct, writable ordinary HN variabl
 | Destination | Supported by matching-target assignment? |
 | --- | --- |
 | A declared local variable or parameter. | Yes, when writable. |
-| An accessible ordinary STATIC or GLOBAL variable. | Yes, under its normal scope and access rules. |
+| An accessible ordinary `static` or `global` variable. | Yes, under its normal scope and access rules. |
 | A retained ordinary variable, including one captured by an existing closure. | Yes, while it remains a valid writable variable. |
 | A reference parameter whose ultimate destination is an ordinary variable. | Yes; the ultimate variable's contract still applies. |
 | An application property such as `l_oStock:p_iAvailable` or a native property such as `l_waStock:!RecordCount`. | No. |
@@ -250,21 +257,23 @@ Combined declaration-and-receiving syntax is not introduced. Keep declarations s
 This receiving statement is invalid:
 
 ```harbour
-l_iAllocated, l_iAllocated := SplitStock(12, 7)
+l_iAllocated,l_iAllocated := SplitStock(12,7)
 ```
 
-The rule also covers different names that alias the same underlying variable. For example:
+The same error can occur at runtime when different names refer to one variable. The following call deliberately passes the same destination twice.
 
 ```harbour
 function DemonstrateAliasedTargets()
 local l_iQuantity Integer := 100
 
 ReceiveStock(@l_iQuantity,@l_iQuantity)
-return NULL
 
+return NULL
 //======================================================================================================================
-function ReceiveStock(@par_iAllocated Required,@par_iBackordered Required)
+function ReceiveStock(@par_iAllocated   Integer Required,;
+                      @par_iBackordered Integer Required)
 par_iAllocated,par_iBackordered := SplitStock(12,7)
+
 return NULL
 ```
 
@@ -289,7 +298,7 @@ Using `SplitStock()`:
 | One argument of another call | Does not expand into several arguments; a multiple-result value is invalid in that scalar argument position. |
 | Complete forwarding from a declared multiple-result wrapper | Supported, subject to the wrapper's result contracts. |
 
-For example, neither of these expressions selects an allocated quantity:
+Both of the following expressions are invalid because they use a two-result call where one value is required.
 
 ```harbour
 l_iTotal := 10+SplitStock(12,7)
@@ -303,13 +312,14 @@ function AllocatedQuantity(par_iRequested Integer Required,par_iAvailable Intege
 local l_iAllocated Integer
 
 l_iAllocated,_ := SplitStock(par_iRequested,par_iAvailable)
-return l_iAllocated
 
+return l_iAllocated
 //======================================================================================================================
 function DemonstrateScalarWrapper()
 local l_iCombined Integer
 
 l_iCombined := 10+AllocatedQuantity(12,7)   // 17
+
 return NULL
 ```
 
@@ -320,12 +330,12 @@ The wrapper returns one value, so it can participate in ordinary expressions. It
 ```harbour
 function GetStockPairArray() returns Array
 return {7,5}
-
 //======================================================================================================================
 function DemonstrateArrayResult()
-local l_aQuantities Array
+local l_aiQuantities Array
 
-l_aQuantities := GetStockPairArray()   // One Array containing two elements.
+l_aiQuantities := GetStockPairArray()   // One Array containing two elements.
+
 return NULL
 ```
 
@@ -360,11 +370,10 @@ This example deliberately chooses a destination that is too short for the return
 ```harbour
 function ReadStockStatus() returns (Integer,Text)
 return 7,"available"
-
 //======================================================================================================================
 function DemonstrateReceivingFailure()
 local l_iAvailable Integer             := 99
-local l_cStatus    Text(MaxLength=4)   := "old"
+local l_cStatus    Text(MaxLength = 4) := "old"
 local l_lCaught    Boolean             := false
 
 try
@@ -390,7 +399,6 @@ For example, an exact Number result can undergo the normal declared-scale roundi
 ```harbour
 function QuotedAmount() returns (Number(7,3),Text)
 return hn_NewNumber(1.235),"quoted"
-
 //======================================================================================================================
 function DemonstrateNumberReceiving()
 local l_nAmount Number(5,2)
@@ -398,6 +406,7 @@ local l_cStatus Text
 
 l_nAmount,l_cStatus := QuotedAmount()
 // l_nAmount is the exact Number 1.24. l_cStatus is "quoted".
+
 return NULL
 ```
 
@@ -438,7 +447,6 @@ A wrapper can return the complete result list from one call:
 ```harbour
 function AllocateFromMainWarehouse(par_iRequested Integer Required) returns (Integer,Integer)
 return SplitStock(par_iRequested,7)
-
 //======================================================================================================================
 function DemonstrateForwarding()
 local l_iAllocated   Integer
@@ -446,6 +454,7 @@ local l_iBackordered Integer
 
 l_iAllocated,l_iBackordered := AllocateFromMainWarehouse(12)
 // 7 and 5, forwarded from one SplitStock() invocation.
+
 return NULL
 ```
 
@@ -465,17 +474,14 @@ class StockService
         method Allocate(par_iRequested Integer Required,par_iAvailable Integer Required) returns (Integer,Integer)
         class method MainWarehouse(par_iRequested Integer Required) returns (Integer,Integer)
 endclass
-
 //======================================================================================================================
 method StockService:Allocate(par_iRequested Integer Required,par_iAvailable Integer Required) returns (Integer,Integer)
 return SplitStock(par_iRequested,par_iAvailable)
 endmethod
-
 //======================================================================================================================
 class method StockService:MainWarehouse(par_iRequested Integer Required) returns (Integer,Integer)
 return SplitStock(par_iRequested,7)
 endmethod
-
 //======================================================================================================================
 function DemonstrateMethods()
 local l_oService     StockService := StockService()
@@ -486,6 +492,7 @@ local l_iBackordered Integer
 l_iAllocated,l_iBackordered := l_oService:Allocate(iAvailable = 7,iRequested = 12)
 l_iAllocated,l_iBackordered := StockService:MainWarehouse(12)
 l_iAllocated,l_iBackordered := l_fnAllocate:Exec(12,7)
+
 return NULL
 ```
 
@@ -514,9 +521,8 @@ The native properties `:!IsNull` and `:!IsNotNull` test for the presence of a va
 The warehouse example treats a failed length check as a returned Error. The caller keeps the existing code until the new one passes validation.
 
 ```harbour
-function WarehouseCode(par_cCode Text Required) returns Text(MaxLength=8)
+function WarehouseCode(par_cCode Text Required) returns Text(MaxLength = 8)
 return par_cCode
-
 //======================================================================================================================
 function TryWarehouseCode(par_cCode Text Required) returns (Text,Error)
 try
@@ -524,9 +530,8 @@ try
 catch l_errValidation HNError
     return NULL,l_errValidation
 endtry
-
 //======================================================================================================================
-function DemonstrateCodeValidation()
+function DemonstrateCodeValidation() returns Text
 local l_cStoredCode   Text := "WH-01"
 local l_cCandidate    Text
 local l_errValidation Error
@@ -571,6 +576,7 @@ if l_errDate:!IsNotNull
 endif
 
 ? l_dDate
+
 return true
 ```
 

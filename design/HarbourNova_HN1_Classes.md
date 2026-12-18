@@ -27,11 +27,11 @@ Instance members require an object. Class members require the class name, even w
 
 ## Application and native members
 
-The selector determines where HN looks for a member. An application can use a name that HN also supplies. For example, a course registration might record the name of a class being taught.
+The selector determines where HN looks for a member. Suppose an existing course registration API exposes a Text property named `ClassName`. Keep that name for compatibility. A new application would use `p_cClassName`.
 
 | Expression | Meaning |
 | --- | --- |
-| `l_oRegistration:ClassName` | The application's property, perhaps `"French 101"`. |
+| `l_oRegistration:ClassName` | The existing API's property, perhaps `"French 101"`. |
 | `l_oRegistration:!ClassName` | The runtime class of the registration object. |
 | `l_oRegistration:!IsNull` | Whether the reference contains `NULL`. |
 
@@ -55,12 +55,13 @@ In Harbour, developers may have used `DATA` or `VAR` for instance data and `ACCE
 
 ## Stored and calculated properties
 
-A stored property needs only a name. Its declaration can also specify a datatype, a restriction on writing, and an initial value.
+A stored property needs only a name. Its declaration can also specify a datatype, a restriction on writing, and an initial value. The following examples show separate excerpts from a class declaration.
 
 ```harbour
-property p_cDescription Text
-property p_nUnitPrice   Number  := 0
-property p_iQuantity    Integer := 1
+    public
+        property p_cDescription Text
+        property p_nUnitPrice   Number  := 0
+        property p_iQuantity    Integer := 1
 ```
 
 An explicit datatype applies to subsequent assignments. Without one, the initial value does not permanently determine the property's type. A property without an initializer follows the ordinary initialization rules for its datatype. A declaration of `Integer` alone does not imply an initial value of zero.
@@ -68,11 +69,12 @@ An explicit datatype applies to subsequent assignments. Without one, the initial
 A calculated property uses the same declaration followed by a getter. For example, a line amount can be derived from two stored values.
 
 ```harbour
-property p_nAmount Number
-    get
-    return ::p_nUnitPrice*::p_iQuantity
-    endget
-endproperty
+    public
+        property p_nAmount Number
+            get
+            return ::p_nUnitPrice*::p_iQuantity
+            endget
+        endproperty
 ```
 
 Inside an instance method or accessor, `::` selects an application member of the current object. A caller reads `l_oLine:p_nAmount` just as it reads `l_oLine:p_nUnitPrice`. The getter runs on each read. There is no additional amount to store or keep synchronized with the quantity and price.
@@ -94,7 +96,7 @@ When the property needs storage, the class declares it explicitly. The following
             endget
 
             set(par_iValue)
-            if hn_IsNull(par_iValue)
+            if par_iValue:!IsNull
                 par_iValue := 0
             endif
             ::p_iStoredLimit := par_iValue
@@ -142,7 +144,8 @@ A `write protected` or `write private` clause must narrow the read visibility. I
 Methods share HN's function rules for positional and named arguments, default values, required parameters, explicit reference parameters, and return values. A method can declare multiple results, with the same receiving rules as a function.
 
 ```harbour
-method GetPosition() returns (Integer,Integer)
+    public
+        method GetPosition() returns (Integer,Integer)
 ```
 
 The caller can receive both values with `l_iRow,l_iColumn := l_oGrid:GetPosition()`. The number, order, and types of the results form part of the method's signature.
@@ -150,7 +153,8 @@ The caller can receive both values with `l_iRow,l_iColumn := l_oGrid:GetPosition
 A class name can appear as a type in a variable, property, parameter, or result declaration.
 
 ```harbour
-method Save(par_oDocument Document Required) returns Boolean
+    public
+        method Save(par_oDocument Document Required) returns Boolean
 ```
 
 `Document` admits an instance of that class or one of its descendants. An unrelated class with the same member names does not satisfy the declaration. Passing a descendant through a base-class parameter preserves the complete object, its identity, and its overridden behavior. The general `Object` type is available when no particular class is required.
@@ -163,7 +167,7 @@ HN1 supports single inheritance. A class can stand on its own or name one immedi
 
 An inherited application method or property can be replaced only by an explicit, compatible `override`. The base class must supply an eligible application member. A native member with the same name gives the descendant no override rights.
 
-When migrating an earlier presence override, decide what the caller needs. A test for a missing object uses `l_oInvoice:!IsNull`. A business rule such as “the invoice has no lines” belongs in an application getter. If that getter keeps the name `IsNull`, call it as `l_oInvoice:IsNull` on a present invoice. Declare it with `override` only when it replaces an eligible application property inherited from the base class.
+When migrating an earlier presence override, decide what the caller needs. Test for a missing invoice with `l_oInvoice:!IsNull`. On a present invoice, a getter such as `l_oInvoice:p_lHasNoLines` can check whether the invoice has any lines. If an existing API requires the name `IsNull`, keep the spelling `l_oInvoice:IsNull`. Declare the getter with `override` only when it replaces an eligible application property inherited from the base class.
 
 | Rule | Method override | Property override |
 | --- | --- | --- |
@@ -174,13 +178,14 @@ When migrating an earlier presence override, decide what the caller needs. A tes
 A descendant can retain the base getter and add validation to the setter. Here the base class declares `p_cCode` as a publicly readable and writable Text property. The application supplies `ValidateCode()`.
 
 ```harbour
-override property p_cCode Text
-    get inherited
-    set(par_cValue)
-    ValidateCode(par_cValue)
-    super:p_cCode := par_cValue
-    endset
-endproperty
+    public
+        override property p_cCode Text
+            get inherited
+            set(par_cValue)
+            ValidateCode(par_cValue)
+            super:p_cCode := par_cValue
+            endset
+        endproperty
 ```
 
 `super:` starts the search at the immediate base of the class containing the implementation. The operation still acts on the same object and respects the base member's access rules. The complementary form, `set inherited`, retains the base setter when the descendant provides its own getter.
@@ -210,12 +215,15 @@ A `final` class cannot be extended. A `final method` or `final property` closes 
 
 The expression `ClassName(arguments)` constructs an object. A class can declare at most one constructor using `constructor New(...)`. HN invokes it automatically. There is no separate `:New()` call.
 
-For a derived class, the constructor declaration can specify the arguments to pass to the base constructor.
+A derived class can specify the arguments to pass to its base constructor. This excerpt assumes the derived class has a stored Text property named `p_cName`.
 
 ```harbour
-constructor New(par_iId Integer Required,par_cName Text Required) super(par_iId)
-::p_cName := par_cName
-endconstructor
+    public
+        constructor New(par_iId Integer Required,par_cName Text Required) super(par_iId)
+        ::p_cName := par_cName
+
+        return
+        endconstructor
 ```
 
 `super(par_iId)` passes the identifier to the base constructor. The derived constructor assigns the name. The base call belongs in the declaration, so its arguments are known before either constructor body runs.
@@ -226,7 +234,7 @@ Omitting `super(...)` requests a base constructor call with no supplied argument
 
 During construction, calls on the unfinished instance can reach only the active class and its ancestors. This prevents an override from using descendant properties before they have been initialized. The constructor cannot publish the unfinished object in a collection, global variable, or retained callback.
 
-The caller receives the object only after all stages succeed. A constructor may finish with a bare `return`. Returning `self`, `NULL`, or another expression is invalid. If construction fails, an assignment to an existing variable leaves its previous value in place.
+The caller receives the object only after all stages succeed. The application coding standard calls for an explicit bare `return` at the end of a constructor. Returning `self`, `NULL`, or another expression is invalid. If construction fails, an assignment to an existing variable leaves its previous value in place.
 
 ## Class properties, class methods, and synchronization
 
@@ -240,6 +248,7 @@ class NumberSeries
     public
         class sync method NextValue() returns Integer
         NumberSeries:sp_iLast += 1
+
         return NumberSeries:sp_iLast
         endmethod
 endclass
@@ -302,8 +311,8 @@ Passing an object through another library leaves its original alias unchanged. A
 Ordinarily, HN destroys an object as soon as its last retained reference and active use have ended. A variable, collection, property, or bound method can keep an object alive. A routine returning an object transfers the reference to its caller before giving up its own.
 
 ```harbour
-local l_oFirst  := Document()
-local l_oSecond := l_oFirst
+local l_oFirst  Document := Document()
+local l_oSecond Document := l_oFirst
 
 release l_oFirst
 ```

@@ -50,7 +50,7 @@ Typed code can use a specialized path when justified, while deliberately dynamic
 
 Common operations such as testing for NULL, getting Text length, comparing numbers, accessing Arrays or Hashes, and reading Cursor fields should not incur avoidable dynamic-dispatch costs when their implementation is known.
 
-Consider a class that declares an `IsNull` property to express a business rule. Reading `l_oInvoice:IsNull` can call the application's getter, including an override in a descendant. An optimizer must preserve that call and its effects.
+For a present invoice, `l_oInvoice:p_lHasNoLines` can call an application getter to check whether the invoice has any lines. An existing API may expose that same business rule as `l_oInvoice:IsNull`. In either case, the optimizer must preserve the getter call, any override in a descendant, and its effects.
 
 `l_oInvoice:!IsNull` tests the actual presence of the value, just like `hn_IsNull(l_oInvoice)`. Application code cannot override the native test. The explicit selector lets the compiler optimize the native case while preserving receiver evaluation, errors, and the separate application behavior.
 

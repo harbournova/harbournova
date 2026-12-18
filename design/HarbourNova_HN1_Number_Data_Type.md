@@ -39,7 +39,7 @@ A Cursor can also store a constrained Number field. Expression evaluation and ag
 Consider:
 
 ```text
-0.1 + 0.2
+0.1+0.2
 ```
 
 The mathematical result is exactly `0.3`. With ordinary IEEE binary64 arithmetic, the result is typically displayed at full round-trip precision as:
@@ -75,10 +75,10 @@ Visual FoxPro developers will recognize the same underlying issue. Microsoft's [
 
 HN extends exact decimal handling to a general language type. Quantities, percentages, exchange rates, unit costs, measurements expressed as exact decimals, and database numeric values can all use `Number`. They do not have to fit a fixed four-decimal currency representation.
 
-The improvement also goes beyond the familiar `0.1 + 0.2` example. Consider this calculation, evaluated in the stated order:
+The same precision matters when adding a cent to a large amount. Evaluate the expression in parentheses first.
 
 ```text
-(10000000000000000.00 + 0.01) - 10000000000000000.00
+(10000000000000000.00+0.01)-10000000000000000.00
 ```
 
 Exact decimal arithmetic produces `0.01`. Ordinary binary64 arithmetic rounds away the cent during the addition and produces `0.0` after the subtraction. Formatting that answer to two decimal places gives `0.00`; the lost cent is already gone.
@@ -179,6 +179,7 @@ global g_nSalesTaxRate Number(7,5) := 0.08250
 
 function CalculateSalesTax(par_nSubtotal Number Required) returns Number
 local l_nTax Number(12,2) := par_nSubtotal*g_nSalesTaxRate
+
 return l_nTax
 ```
 
@@ -186,7 +187,7 @@ return l_nTax
 
 This is useful for application-wide rates, thresholds, limits, and amounts. It is a real declared binding: the compiler resolves uses of the name to the appropriate application-owned variable. Independent libraries retain their own ownership scopes.
 
-Individual Global reads and assignments are coherent. A compound update such as `SharedTotal += amount` still consists of a read, a calculation, and a write; code that permits concurrent updates needs appropriate synchronization. Declaring a Number Global does not make a sequence of updates automatically atomic.
+Individual reads and assignments of a global variable are coherent. The compound update `g_nSharedTotal += l_nAmount` reads the total, calculates the sum, then writes it back. If several Tasks can update the same total, synchronize the entire operation.
 
 ## Arithmetic stays decimal
 
@@ -196,12 +197,12 @@ Examples of `Number` arithmetic include:
 
 | Expression | Result |
 | --- | --- |
-| `0.1 + 0.2` | Exactly `0.3` |
-| `19.95 * 3` | Exactly `59.85` |
-| `0.1 * 3 - 0.3` | Exactly `0` |
-| `5.5 % 2.0` | Exactly `1.5` |
-| `2.5 ** 3` | Exactly `15.625` |
-| `1.0 / 8.0` | Exactly `0.125` |
+| `0.1+0.2` | Exactly `0.3` |
+| `19.95*3` | Exactly `59.85` |
+| `0.1*3-0.3` | Exactly `0` |
+| `5.5%2.0` | Exactly `1.5` |
+| `2.5**3` | Exactly `15.625` |
+| `1.0/8.0` | Exactly `0.125` |
 
 The result column shows mathematical values. Canonical output can retain additional trailing decimal places, such as `0.30`.
 
@@ -223,7 +224,7 @@ The distinction is essential: **rounding required by a finite decimal result is 
 
 Storage capacity and an operation's result scale are also different. HN1's ordinary division rule calculates a result scale, capped at 1,000 fractional places; many divisions use far fewer. The 16,383-place capacity describes what a `Number` can retain, not a request to calculate every quotient to that many places. Even a terminating quotient can require rounding if it exceeds the selected result scale.
 
-The example uses `1.0 / 3.0` to make the Number operands explicit. Fixed-integer division truncates toward zero when evaluated in the integer domain; a typed Number context can also establish decimal arithmetic for literal expressions.
+The example uses `1.0/3.0` to make the Number operands explicit. Division in the fixed-integer domain truncates toward zero. A typed Number context can also establish decimal arithmetic for literal expressions.
 
 ### Native Number properties and methods
 
@@ -265,6 +266,7 @@ For `6.2500` the exact result retains two decimal places. With an area of `2.00`
 
 ```harbour
 l_nArea := 2.00
+
 l_nSide,l_errRoot := l_nArea:!SquareRootRounded(iDecimalPlaces = 4)
 if l_errRoot:!IsNull
     ? l_nSide   // 1.4142
@@ -290,6 +292,7 @@ For example:
 
 ```harbour
 local l_nAmount Number(10,2)
+
 l_nAmount := 12.345
 
 // l_nAmount becomes 12.35.
@@ -378,7 +381,7 @@ The implemented public conversion family makes the numeric boundary explicit:
 | `hn_ConvertToSmallInteger(...)`, `hn_ConvertToInteger(...)`, `hn_ConvertToBigInteger(...)` | Attempt an exact checked conversion to the selected bounded integer type. |
 | `hn_ValueToText(xValue)` | Produce canonical decimal text that preserves the Number value and retained scale. |
 
-The numeric constructors accept numeric input. Passing `"19.95"` to `hn_NewNumber()` fails because the argument is Text. Parsing a string of digits requires a separate operation.
+The signatures use the published parameter name `xValue`. The numeric constructors accept numeric input. Passing `"19.95"` to `hn_NewNumber()` fails because the argument is Text. Parsing a string of digits requires a separate operation.
 
 This does not affect source literals: writing `19.95` directly in HN source already creates an exact Number.
 
@@ -405,23 +408,29 @@ Conversely, `hn_NewFloat(Number)` explicitly rounds the exact value into binary6
 
 ### Attempting a conversion
 
-The attempted conversions use this common shape:
-
-```text
-hn_ConvertTo<Type>(xValue, @xResult [, @errError]) -> Boolean
-```
-
-For an ordinary representability failure, they return false and preserve the result variable:
+The checked conversion functions return a Boolean and write the converted value through a reference. For example, `12.5` has a fractional part, so the conversion to Integer fails and leaves the result variable unchanged.
 
 ```harbour
 local l_iResult    Integer := 7
 local l_lConverted Boolean := hn_ConvertToInteger(12.5,@l_iResult)
 
-// l_lConverted is false because 12.5 has a fractional part.
-// l_iResult remains 7.
+// l_lConverted is false. l_iResult remains 7.
 ```
 
-An optional error result can describe that failure. Invalid argument contracts and resource or allocation failures still use canonical HNError handling; these functions are not a way to suppress every possible error.
+When the caller needs to report the reason, supply an additional reference for the Error. This version of the same example displays its message.
+
+```harbour
+local l_iResult       Integer := 7
+local l_errConversion Error
+local l_lConverted    Boolean
+
+l_lConverted := hn_ConvertToInteger(12.5,@l_iResult,@l_errConversion)
+if !l_lConverted and l_errConversion:!IsNotNull
+    ? l_errConversion:!Message
+endif
+```
+
+An invalid argument contract or a resource or allocation failure can still raise an HNError.
 
 Canonical `hn_ValueToText(Number)` output preserves the exact decimal value and scale using a decimal point, without localized grouping or padding. For example, the exact sum of `0.10` and `0.20` formats as `0.30`. Number also supports the special values `NaN`, `Infinity`, and `-Infinity`, with HN-defined comparison and arithmetic rules.
 
@@ -452,7 +461,7 @@ When a declared scale requires rounding, HN rounds halfway cases away from zero.
 
 local l_nPrice Number := 12.345
 local l_nAway  Number := l_nPrice:!Round(2)
-local l_nEven  Number := l_nPrice:!Round(2,#[HN_NUMERIC_HALF_EVEN])
+local l_nEven  Number := l_nPrice:!Round(iDecimalPlaces = 2,iRoundingMode = #[HN_NUMERIC_HALF_EVEN])
 ```
 
 The default gives `12.35`. Half even gives `12.34` because the last retained digit is even. The original price stays `12.345`. The same seven modes apply to `:!SquareRootRounded()`.
@@ -501,26 +510,28 @@ PostgreSQL alignment also does not mean every HN language rule is identical to S
 
 A [Tensor](HarbourNova_Tensors_HN1_Developer_Article.md) can store exact Number cells. A Cursor can declare Number fields with independent precision and scale, preserve their values in records, and retain those constraints in schema descriptions. Its orders and scans can operate on those fields.
 
-[Local SQL](HarbourNova_Local_SQL_Developer_Overview.md#precision-is-part-of-correctness) has a separate expression evaluator. Storing an exact decimal in a Cursor does not enable decimal SQL calculations or aggregates. The following query illustrates the **intended aggregate contract** for a future decimal query, with a Number unit price and integer quantity. It requires `SUM` support beyond the current evaluator.
+[Local SQL](HarbourNova_Local_SQL_Developer_Overview.md#precision-is-part-of-correctness) has a separate expression evaluator. Storing an exact decimal in a Cursor does not enable decimal SQL calculations or aggregates. The following query illustrates the **intended aggregate contract** for a future decimal query. It requires `sum` support beyond the current evaluator.
+
+Assume the application has opened the WorkArea under the alias `ListOfInvoiceLines`. Each line has a customer key (`fk_Customer`), a Number unit price and an Integer quantity.
 
 ```sql
-select CustomerId,
-       sum(UnitPrice*Quantity) as InvoiceTotal
-from InvoiceLines
-group by CustomerId
+select ListOfInvoiceLines.fk_Customer                                as CustomerId,
+       sum(ListOfInvoiceLines.UnitPrice*ListOfInvoiceLines.Quantity) as InvoiceTotal
+from ListOfInvoiceLines
+group by ListOfInvoiceLines.fk_Customer
 into cursor
 ```
 
-The required decimal behavior is for `UnitPrice * Quantity` to remain Number and for the aggregate to return Number.
+The product `ListOfInvoiceLines.UnitPrice*ListOfInvoiceLines.Quantity` must remain a Number, and the sum for each customer must also be a Number.
 
 The approved aggregate directions include:
 
 | Aggregate input | Intended result type |
 | --- | --- |
-| `SUM(Number)` | `Number` |
-| `AVG(Number)` | `Number` |
-| `SUM(BigInteger)` | `Number` |
-| `AVG(Integer)` or `AVG(BigInteger)` | `Number` |
+| `sum(Number)` | `Number` |
+| `avg(Number)` | `Number` |
+| `sum(BigInteger)` | `Number` |
+| `avg(Integer)` or `avg(BigInteger)` | `Number` |
 
 An average may require rounded decimal division; an exact decimal sum must not become a Float merely because SQL evaluates it.
 

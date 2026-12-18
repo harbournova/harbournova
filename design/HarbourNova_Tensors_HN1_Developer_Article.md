@@ -22,7 +22,7 @@ Tensors are useful for business applications, imported datasets, lookup structur
 
 An ordinary Array is a useful sequence. Nested Arrays can represent rows, trees, or other structures, including rows of different lengths.
 
-A Tensor adds an explicit **rectangular coordinate space**. Its dimensions belong to one collection, and an access such as `t[row, column]` addresses one cell in that space. It is a genuine multidimensional operation, rather than a sequence of accesses through separately managed child Arrays. [1]
+A Tensor adds an explicit **rectangular coordinate space**. Its dimensions belong to one collection. The expression `l_tnGrid[l_iRow,l_iColumn]` uses both coordinates in a single operation to select a cell. [1]
 
 For example, a Tensor with shape `[1000, 12]` has 1,000 positions along its first axis and 12 along its second. Every valid first-axis coordinate has the same second-axis extent, even when most cells contain no value.
 
@@ -73,14 +73,14 @@ A Tensor does not need several dimensions to be useful.
 A rank-1 Tensor has one coordinate per cell:
 
 ```harbour
-local l_tnStatus Tensor := hn_NewTensor({3})
+local l_tncStatus Tensor := hn_NewTensor({3})
 
-l_tnStatus[1] := "Queued"
-l_tnStatus[2] := "Running"
-l_tnStatus[3] := "Complete"
+l_tncStatus[1] := "Queued"
+l_tncStatus[2] := "Running"
+l_tncStatus[3] := "Complete"
 ```
 
-The bracket expression selects one cell. HN can change how it stores the status values without changing their coordinates.
+Each bracket expression selects one cell. In `l_tncStatus`, `tn` identifies a Tensor and `c` describes the Text values the application stores in it. The name documents the intended use. The cell contract determines which types the Tensor accepts.
 
 A rank-1 Tensor is especially useful when:
 
@@ -243,18 +243,15 @@ Automatic sizing has two related meanings:
 - The logical shape can grow to include newly assigned coordinates.
 - Physical storage can grow or change representation to hold the actual data.
 
-A write beyond a positive bound expands the affected existing axes.
+A write beyond a positive bound expands the affected existing axes. Here the grid starts with 10 rows and 5 columns.
 
-For example:
+```harbour
+local l_tnGrid Tensor := hn_NewTensor({10,5})
 
-```text
-Initial shape:       [10, 5]
-Assignment:          t[25, 8] := "Ready"
-Resulting shape:     [25, 8]
-Logical cell count:  200
+l_tnGrid[25,8] := "Ready"
 ```
 
-Previously stored values keep their coordinates. Newly admitted coordinates contain NULL, except for the cell receiving `"Ready"`.
+The write grows the grid to 25 rows and 8 columns, or **200 logical cells**. Previously stored values keep their coordinates. Newly admitted coordinates contain NULL, except for the cell receiving `"Ready"`.
 
 A Tensor destination with a known Tensor contract can also establish its initial rank and minimum shape from its first indexed write. Once established, ordinary indexed writes can extend existing axes; they do not silently add axes. [1, 2]
 
@@ -309,16 +306,16 @@ HN checks rank, dimension sizes and allocation limits. An indexed write can grow
 Use `:!` for a Tensor's native properties and methods. Properties have no parentheses. Methods always take parentheses, including methods with no arguments. The following example keeps one cell from the preceding grid so that the effect of resizing is easy to see.
 
 ```harbour
-local l_tnGrid  Tensor     := hn_NewTensor({3,4})
-local l_biRank  BigInteger := l_tnGrid:!Rank
-local l_biCount BigInteger := l_tnGrid:!Count
-local l_aShape  Array      := l_tnGrid:!Shape
+local l_tnGrid   Tensor     := hn_NewTensor({3,4})
+local l_biRank   BigInteger := l_tnGrid:!Rank
+local l_biCount  BigInteger := l_tnGrid:!Count
+local l_abiShape Array      := l_tnGrid:!Shape
 
 l_tnGrid[2,2] := "F"
 l_tnGrid:!Resize({3,2})
 ```
 
-The original rank is 2, the count is 12 and the shape Array contains `{3,4}`. After the resize, `l_tnGrid:!Count` is 6 and the cell at `[2,2]` still holds `"F"`. The previously returned Array still contains `{3,4}`. Changing that Array never resizes the Tensor.
+The original rank is 2, the count is 12 and the shape Array contains `{3,4}`. After the resize, `l_tnGrid:!Count` is 6 and the cell at `[2,2]` still holds `"F"`. The independent Array `l_abiShape` still contains `{3,4}`. Changing that Array never resizes the Tensor.
 
 | Native member | Meaning |
 | --- | --- |
@@ -355,26 +352,26 @@ The wider architecture distinguishes populated-only traversal and search from or
 Suppose a report needs the prices that were current when work began. A live view and a snapshot answer different questions.
 
 ```harbour
-local l_tnPrices   Tensor := hn_NewTensor({1})
-local l_tnLive     Tensor
-local l_tnSnapshot Tensor
-local l_tnDraft    Tensor
+local l_tnnPrices   Tensor := hn_NewTensor({1})
+local l_tnnLive     Tensor
+local l_tnnSnapshot Tensor
+local l_tnnDraft    Tensor
 
-l_tnPrices[1] := 19.95
-l_tnLive      := l_tnPrices:!AsReadOnly()
-l_tnSnapshot  := l_tnPrices:!AsConst()
-l_tnDraft     := l_tnPrices:!Copy()
+l_tnnPrices[1] := 19.95
+l_tnnLive      := l_tnnPrices:!AsReadOnly()
+l_tnnSnapshot  := l_tnnPrices:!AsConst()
+l_tnnDraft     := l_tnnPrices:!Copy()
 
-l_tnPrices[1] := 21.00
-l_tnDraft[1]  := 18.50
+l_tnnPrices[1] := 21.00
+l_tnnDraft[1]  := 18.50
 ```
 
 | Expression | Price | Why |
 | --- | --- | --- |
-| `l_tnPrices[1]` | `21.00` | The owner updated the original. |
-| `l_tnLive[1]` | `21.00` | Read-only access follows changes to the original. |
-| `l_tnSnapshot[1]` | `19.95` | The immutable snapshot retains the old value. |
-| `l_tnDraft[1]` | `18.50` | The draft has its own storage and can be edited independently. |
+| `l_tnnPrices[1]` | `21.00` | The owner updated the original. |
+| `l_tnnLive[1]` | `21.00` | Read-only access follows changes to the original. |
+| `l_tnnSnapshot[1]` | `19.95` | The immutable snapshot retains the old value. |
+| `l_tnnDraft[1]` | `18.50` | The draft has its own storage and can be edited independently. |
 
 An ordinary reference to the Tensor keeps the collection alive. A reference to one cell identifies its logical coordinates. When a resize removes that cell, its old reference becomes invalid. Growing the Tensor again creates a new cell at those coordinates. [8]
 

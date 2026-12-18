@@ -46,7 +46,7 @@ Finite dates range from **November 24, 4714 BC through December 31, 5,874,897 AD
 local l_dInvoiceDate Date
 local l_errDate      Error
 
-l_dInvoiceDate,l_errDate := hn_NewDate(2027,2,28)
+l_dInvoiceDate,l_errDate := hn_NewDate(iYear = 2027,iMonth = 2,iDay = 28)
 if l_errDate:!IsNotNull
     ? l_errDate:!Message
 endif
@@ -54,7 +54,7 @@ endif
 
 February 28 is valid, so the Error is `NULL`. Changing `28` to `29` for 2027 returns a NULL date and a populated Error. The native property `:!IsNotNull` is safe in both cases. Read `:!Message` only when an Error exists.
 
-A negative numeric year denotes BC. Zero is invalid. A numeric constructor takes the year literally, so `hn_NewDate(51,11,22)` specifies AD 51. Text input for the same date requires `0051-11-22`.
+A negative numeric year denotes BC. Zero is invalid. A numeric constructor takes the year literally, so `hn_NewDate(iYear = 51,iMonth = 11,iDay = 22)` specifies AD 51. Text input for the same date requires `0051-11-22`.
 
 ## 2. `Time`: a clock reading without a date
 
@@ -64,7 +64,7 @@ A negative numeric year denotes BC. Zero is invalid. A numeric constructor takes
 local l_tmCutoff Time
 local l_errTime  Error
 
-l_tmCutoff,l_errTime := hn_NewTime(17,30,0)
+l_tmCutoff,l_errTime := hn_NewTime(iHour = 17,iMinute = 30,iSecond = 0)
 ```
 
 `Time` has no infinity states. Adding a finite elapsed quantity wraps to the 24-hour clock. Subtracting one `Time` from another produces a **signed, non-wrapping difference**, represented as an `Interval` with zero calendar components. For example, `24:00 - 00:00` represents 24 elapsed hours.
@@ -76,10 +76,15 @@ l_tmCutoff,l_errTime := hn_NewTime(17,30,0)
 Finite Timestamps range from `4714-11-24 00:00:00 BC` through `294276-12-31 23:59:59.999999999`. A dated input at exactly `24:00:00` carries to the next midnight. Timestamp also supports positive and negative infinity.
 
 ```harbour
-local l_dtMeeting Timestamp
-local l_errTime   Error
+local l_dtMeeting  Timestamp
+local l_errMeeting Error
 
-l_dtMeeting,l_errTime := hn_NewTimestamp(2027,11,7,1,30,0)
+l_dtMeeting,l_errMeeting := hn_NewTimestamp(iYear   = 2027,;
+                                            iMonth  = 11,;
+                                            iDay    = 7,;
+                                            iHour   = 1,;
+                                            iMinute = 30,;
+                                            iSecond = 0)
 ```
 
 A Timestamp alone cannot identify which occurrence of `01:30` the caller meant. To identify an instant in HN1, supply the offset that applied to that occurrence.
@@ -130,11 +135,13 @@ local l_dtzMeeting TimestampTZ
 local l_dtzUTC     TimestampTZ
 local l_errOffset  Error
 
-l_dtzMeeting,l_errOffset := hn_NewTimestampTZFromOffset(par_dtMeeting,-25200)
+l_dtzMeeting,l_errOffset := hn_NewTimestampTZFromOffset(par_dtMeeting,iOffsetSeconds = -25200)
 if l_errOffset:!IsNotNull
     return NULL,l_errOffset
 endif
-l_dtzUTC,l_errOffset := hn_TimestampTZInOffset(l_dtzMeeting,0)
+
+l_dtzUTC,l_errOffset := hn_TimestampTZInOffset(l_dtzMeeting,iOffsetSeconds = 0)
+
 return l_dtzUTC,l_errOffset
 ```
 
@@ -279,11 +286,11 @@ HN1 provides in-memory Cursor fields and ordinary [Local SQL projection](Harbour
 
 Each SQL operator has its own type support. Field storage alone gives no guarantee that a predicate, grouping operation, sort or aggregate accepts that type. When comparing resolved timestamps by instant, two differently recorded representations may compare equal. A result that retains a representative must preserve its complete original value.
 
-The HN2 integration design allows one logical timestamp to span several backend fields. For example, part of a PostgreSQL mapping might look like this.
+The HN2 integration design allows one logical timestamp to span several backend fields. For example, a mapping for the logical field `OccurredAt` could use these three columns from an existing PostgreSQL table. The mapping preserves their physical names.
 
 ```sql
-occurred_at              timestamptz
-occurred_offset_seconds  integer
+occurred_at              timestamptz,
+occurred_offset_seconds  integer,
 occurred_zone_name       text
 ```
 
