@@ -4,11 +4,11 @@ Copyright 2026 Eric Lendvai (WA-USA)
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 
-# JSON in HarbourNova 1
+# JSON in HarbourNova
 
 *Reading, editing, and sharing JSON with the native Json datatype.*
 
-**Developer overview — December 18, 2026**
+**Developer overview — December 19, 2026**
 
 JSON (JavaScript Object Notation) is a text format that programs use to store and exchange data. This small JSON document contains a label and a list of two numbers.
 
@@ -21,7 +21,7 @@ JSON (JavaScript Object Notation) is a text format that programs use to store an
 
 The braces `{}` enclose an **object**. Each name is followed by a colon and a value. Here, `"label"` holds the text `"A"` and `"values"` holds an **array**, an ordered list enclosed in square brackets.
 
-HarbourNova 1 (HN1) gives JSON a native datatype called `Json`. The `hn_ParseJson()` function reads the text and turns it into a `Json` value. This step is called **parsing**.
+HarbourNova (HN) gives JSON a native datatype called `Json`. The `hn_ParseJson()` function reads the text and turns it into a `Json` value. This step is called **parsing**.
 
 If the program stores the result in `l_jsonRoot`, it can read `1.20` directly with `l_jsonRoot["values"][1]`. The name `"values"` selects the array and `[1]` selects its first element.
 
@@ -35,7 +35,7 @@ The [JSON specification](https://www.rfc-editor.org/rfc/rfc8259.html) defines ho
 
 Harbour Legacy (HL) provides [`hb_jsonDecode()` and `hb_jsonEncode()`](https://github.com/harbour/core/blob/master/src/rtl/hbjson.c). Decoding an object produces a Hash, and decoding an array produces a Harbour Array. Both are general-purpose collections. After decoding, a program can add a non-string key to a Hash or introduce a circular reference, for example. Neither change has a direct JSON representation.
 
-In HN1, every successful edit leaves a valid `Json` value. An object member name must be Text, a number must be exactly representable, and a child cannot contain one of its ancestors. The operation that would break one of those rules reports the problem while the previous value is still intact.
+In HN, every successful edit leaves a valid `Json` value. An object member name must be Text, a number must be exactly representable, and a child cannot contain one of its ancestors. The operation that would break one of those rules reports the problem while the previous value is still intact.
 
 A developer can choose among three representations.
 
@@ -327,7 +327,7 @@ Suppose `l_jsonRoot["left"]` and `l_jsonRoot["right"]` both refer to the same ar
 
 Immediately after parsing, the new document is **equivalent** to the original. Strict comparison returns `false` because the parser created two independent arrays. Editing one of them will leave the other unchanged. A deep copy of the original would have kept the sharing and would compare strictly equal.
 
-HN1 defines no ordering for Json values. A Json can be a Hash value or an Array element. It cannot be a Hash key, a Set member, or a CountedSet member, even inside an immutable composite key. An explicitly extracted scalar follows the rules of its own datatype.
+HN defines no ordering for Json values. A Json can be a Hash value or an Array element. It cannot be a Hash key, a Set member, or a CountedSet member, even inside an immutable composite key. An explicitly extracted scalar follows the rules of its own datatype.
 
 ## Converting the result
 
@@ -360,7 +360,7 @@ For the original three-member object, the returned Text contains the following l
 }
 ```
 
-Both formats produce complete UTF-8 Text with no byte order mark or final newline. They preserve member order, array positions, and the scale of each [HN Number](HarbourNova_HN1_Number_Data_Type.md). They also use the same rules for quoting and escaping characters.
+Both formats produce complete UTF-8 Text with no byte order mark or final newline. They preserve member order, array positions, and the scale of each [HN Number](HarbourNova_Number_Data_Type.md). They also use the same rules for quoting and escaping characters.
 
 **HN preserves the decimal value and its scale.** The original spelling can change. For example, `1.25e2` becomes `125`, while `1.20` keeps its trailing zero. Numeric output uses plain decimal notation. It never passes through a Float or a regional display format.
 
@@ -380,7 +380,7 @@ A present JSON `null` converts successfully to `(NULL,NULL)`. The first result i
 
 ### Two names that look different
 
-[RFC 8259](https://www.rfc-editor.org/rfc/rfc8259.html#section-4) recommends unique names within each object. HN1 requires them. Consider this input.
+[RFC 8259](https://www.rfc-editor.org/rfc/rfc8259.html#section-4) recommends unique names within each object. HN requires them. Consider this input.
 
 ```json
 {"a":1,"\u0061":2}
@@ -404,7 +404,7 @@ These coordinates answer “Where is the problem in the JSON?” The Error's nat
 
 A syntactically valid document can still contain a value that HN cannot represent. The JSON string `"\u0000"` is a legal spelling of a character that HN Text excludes. A JSON number must fit the finite exact Number range of up to 131,072 digits before the decimal point and 16,383 places after it. HN reports such failures without substituting a character, rounding the number, or converting it to Float.
 
-Available storage and the limits of the operation also matter. A small set of shared arrays can expand into a large amount of output because each occurrence must be written in full. A failed serialization leaves the original Json available and returns no partial text. HN1 imposes no separate fixed Json depth or document-size limit.
+Available storage and the limits of the operation also matter. A small set of shared arrays can expand into a large amount of output because each occurrence must be written in full. A failed serialization leaves the original Json available and returns no partial text. HN imposes no separate fixed Json depth or document-size limit.
 
 ## Sharing a document across Tasks
 
@@ -420,7 +420,7 @@ Error Cargo offers a separate choice. By default, `hn_NewError()` retains the su
 
 [PostgreSQL](https://www.postgresql.org/docs/current/datatype-json.html) offers both `json` and `jsonb`. PostgreSQL `json` stores the input text. PostgreSQL `jsonb` stores a decomposed representation that supports indexing and can change the order of object members. A program can use the same HN operations with either one.
 
-HN1 records the distinction on the **field or result column**. Both Cursor field codes expose the same native datatype. There is no separate HN `JsonB` datatype.
+HN records the distinction on the **field or result column**. Both Cursor field codes expose the same native datatype. There is no separate HN `JsonB` datatype.
 
 | Cursor field code | PostgreSQL mapping | `Type` in the description | `JsonRepresentation` |
 | --- | --- | --- | --- |
@@ -459,25 +459,25 @@ select count(*)                       as RowCount,
 
 The resulting row has `RowCount` equal to **3** and `DocumentCount` equal to **2**. If `l_oCounts` receives the row, the projected value is `l_oCounts:DocumentCount`. A row property uses `:`. The native property on a Json value uses `:!`, as in `l_jsonRoot:!Count`.
 
-HN1 Local SQL can project Json fields, accept present Json bindings, test SQL presence, count values, and combine results with `union all`. A binding entry containing a present JSON `null` is valid. An HN `NULL` value in a bindings Hash is rejected. Query inputs and retained results use snapshots.
+HN Local SQL can project Json fields, accept present Json bindings, test SQL presence, count values, and combine results with `union all`. A binding entry containing a present JSON `null` is valid. An HN `NULL` value in a bindings Hash is rejected. Query inputs and retained results use snapshots.
 
 A direct projection preserves `JsonRepresentation`, including through a column alias. Combining `JS` and `JSB` with `union all` gives a Json column with representation `"Json"`. Combining two `JSB` columns retains `"JsonB"`.
 
-Queries can filter, join, group, or order by other supported columns. HN1 rejects SQL comparisons, ordering, grouping, and duplicate elimination on the Json value itself. A program that needs to compare the contents of two documents can retrieve them and choose the appropriate HN comparison.
+Queries can filter, join, group, or order by other supported columns. HN rejects SQL comparisons, ordering, grouping, and duplicate elimination on the Json value itself. A program that needs to compare the contents of two documents can retrieve them and choose the appropriate HN comparison.
 
-## What validity means in HN1
+## What validity means in HN
 
 The parser establishes that the input describes a value HN can represent. Construction and editing preserve that guarantee. A program can still require a particular root, a set of names, or a restricted range of values.
 
 In the opening example, appending `3` to the array produces valid JSON. If the program requires exactly two numbers, it must check that rule itself. Likewise, `{"Count":"8"}` is valid JSON even if the caller expects a number.
 
-**JSON Schema validation belongs to HN2.** HN1 also leaves JSONPath, JSON Patch, streaming parser interfaces, and automatic serialization of arbitrary application objects outside the native Json interface.
+**JSON Schema validation belongs to a later release.** HN also leaves JSONPath, JSON Patch, streaming parser interfaces, and automatic serialization of arbitrary application objects outside the native Json interface.
 
 ## Related reading
 
-- [Exact decimal values in HN1](HarbourNova_HN1_Number_Data_Type.md)
+- [Exact decimal values in HN](HarbourNova_Number_Data_Type.md)
 - [Multiple return values in HarbourNova](HarbourNova_Multiple_Returns_Developer_Overview.md)
-- [Classes and native member access](HarbourNova_HN1_Classes.md)
+- [Classes and native member access](HarbourNova_Classes.md)
 - [Local SQL in HarbourNova](HarbourNova_Local_SQL_Developer_Overview.md)
 - [Browse the public HarbourNova design articles](.)
 - [HarbourNova users community](https://groups.google.com/g/harbournova-users)

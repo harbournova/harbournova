@@ -6,9 +6,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # Building HarbourNova applications: hnmake, projects, and editor integration
 
-**Developer overview of the HN1 build toolset and the Visual Studio Code/VSCodium development workflow — updated December 18, 2026**
+**Developer overview of the HN build toolset and the Visual Studio Code/VSCodium development workflow — updated December 19, 2026**
 
-> This overview describes the HN1 build and editor design. The installed toolset and target determine which actions are available. The profiling section describes the intended workflow.
+> This overview describes the HN build and editor design. The installed toolset and target determine which actions are available. The profiling section describes the intended workflow.
 
 An application needs more than a compiler invocation. Its build must select the right source files, follow dependencies, apply the intended options, include libraries and resources, and produce the correct program for the selected platform. The developer then needs to run that program, understand errors, inspect its behavior, and prepare it for distribution.
 
@@ -213,7 +213,7 @@ Cancellation applies to the build operation and its child tools. A cancelled or 
 
 ## Windows and Linux use the same model
 
-HN1's native build environments include Linux x64 with GCC and Windows x64 with MSVC64. Both use the same HN project concepts and command structure.
+HN's native build environments include Linux x64 with GCC and Windows x64 with MSVC64. Both use the same HN project concepts and command structure.
 
 | Native build environment | Typical native products |
 | --- | --- |
@@ -402,7 +402,7 @@ This supports assistance that reflects the actual call:
 
 For example, when a function accepts several named parameters, signature help can account for the names already supplied and the argument being edited. Nested calls and expressions containing commas are interpreted through the language's call structure.
 
-Member completion follows [HN's two selectors](HarbourNova_HN1_Classes.md#application-and-native-members). After `:` the editor looks for application members. After `:!` it looks for applicable native members. On a declared Number, for example, `:!Scale` is a property and `:!Round(2)` is a method call.
+Member completion follows [HN's two selectors](HarbourNova_Classes.md#application-and-native-members). After `:` the editor looks for application members. After `:!` it looks for applicable native members. On a declared Number, for example, `:!Scale` is a property and `:!Round(2)` is a method call.
 
 For a local variable, datatype-specific suggestions require a concrete declared type. The editor cannot infer a native member list from a variable's name, an initializer, or the last assignment. For an unknown receiver or an unconstrained `Any`, only universal native observations such as `:!IsNull` and `:!IsNotNull` are safe to suggest. Parameter, result and property contracts can provide type information for later steps in a chain.
 
@@ -591,7 +591,7 @@ Profiling introduces measurement work when enabled. Use it to locate and underst
 
 ## Reusable source packages and repeatable dependencies
 
-HN's package model connects reusable source to the same project and dependency system. The HN1 package workflow uses **local or vendored source packages with exact versions**. A vendored package is a copy kept with the application's source so that its contents are available to the build.
+HN's package model connects reusable source to the same project and dependency system. The HN package workflow uses **local or vendored source packages with exact versions**. A vendored package is a copy kept with the application's source so that its contents are available to the build.
 
 A package manifest identifies its project, exported targets, dependencies, version, license, and provenance. A lock file records the resolved transitive dependency set and the exact content identities used by the application.
 
@@ -606,7 +606,7 @@ This gives a team a concrete answer to “which dependency did this build use?�
 
 ## Moving existing projects into the HN model
 
-For developers coming from Harbour or an established xBase build process, migration has two related parts: translating the project definition and adapting the source to HN's language and API contracts.
+For Harbour developers, `hnmake` takes over the role of `hbmk2`. The [build comparison and Sandbox exercise](From_Harbour_Legacy_to_HarbourNova.md#from-hbmk2-to-hnmake) show how an edit affects a library and its caller. Migration involves translating the project definition and adapting the source to HN's language and API contracts.
 
 HNConvert handles supported legacy project and argument-list inputs through an explicit conversion process. The resulting HN project records meaningful source selections, options, dependencies, and target settings. A conversion report identifies unsupported, ambiguous, or unresolved items that need a developer's decision.
 
@@ -661,8 +661,8 @@ HN's advantage comes from connecting these activities. Project configuration, co
 
 - [Multiple return values in HarbourNova](HarbourNova_Multiple_Returns_Developer_Overview.md)
 - [Local SQL in HarbourNova](HarbourNova_Local_SQL_Developer_Overview.md)
-- [HN1 Number datatype](HarbourNova_HN1_Number_Data_Type.md)
-- [HN1 temporal datatypes](HarbourNova_HN1_Temporal_Data_Types_Developer_Overview.md)
-- [HN1 Tensors](HarbourNova_Tensors_HN1_Developer_Article.md)
+- [HN Number datatype](HarbourNova_Number_Data_Type.md)
+- [HN temporal datatypes](HarbourNova_Temporal_Data_Types_Developer_Overview.md)
+- [HN Tensors](HarbourNova_Tensors_Developer_Article.md)
 - [Visual Studio Code documentation](https://code.visualstudio.com/docs)
 - [VSCodium](https://vscodium.com/)

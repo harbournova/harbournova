@@ -4,17 +4,17 @@ Copyright 2026 Eric Lendvai (WA-USA)
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 
-# Classes in HarbourNova 1
+# Classes in HarbourNova
 
 *Native class declarations, typed properties, single inheritance, and deterministic object lifetime.*
 
-**Developer overview — updated December 18, 2026**
+**Developer overview — updated December 19, 2026**
 
-In HarbourNova 1 (HN1), a class defines the properties and methods of its objects and the members that belong to the class itself. Classes are a native part of the language. The compiler uses the declaration to check member access, argument and result types, inheritance, and implementations supplied in separate source files.
+In HarbourNova (HN), a class defines the properties and methods of its objects and the members that belong to the class itself. Classes are a native part of the language. The compiler uses the declaration to check member access, argument and result types, inheritance, and implementations supplied in separate source files.
 
-For developers familiar with Harbour, one of the most visible changes is the way HN1 defines a property. **A property has one name and one declaration, whether it stores a value, calculates it, or calls application code to validate an assignment.** A change from direct storage to a getter and setter leaves the caller's syntax unchanged.
+For developers familiar with Harbour, one of the most visible changes is the way HN defines a property. **A property has one name and one declaration, whether it stores a value, calculates it, or calls application code to validate an assignment.** A change from direct storage to a getter and setter leaves the caller's syntax unchanged.
 
-HN1 uses `:` for members declared by an application and `:!` for native members supplied by the language. The four declarations below all define application members.
+HN uses `:` for members declared by an application and `:!` for native members supplied by the language. The four declarations below all define application members.
 
 | Declaration | Meaning | Typical use |
 | --- | --- | --- |
@@ -51,7 +51,7 @@ A `class` … `endclass` declaration defines the base class, visibility sections
 
 This gives the compiler, build tools, and editor a common description of the class. For example, the editor can identify a member as a property and locate its getter and setter even when the declaration and the two bodies occupy three different files.
 
-In Harbour, developers may have used `DATA` or `VAR` for instance data and `ACCESS` and `ASSIGN` for custom behavior. HN1 brings these forms together under `property`. For members owned by the class, HN1 uses `class property` and `class method`. The keyword `static` retains its meaning for variables.
+In Harbour, developers may have used `DATA` or `VAR` for instance data and `ACCESS` and `ASSIGN` for custom behavior. HN brings these forms together under `property`. For members owned by the class, HN uses `class property` and `class method`. The keyword `static` retains its meaning for variables.
 
 ## Stored and calculated properties
 
@@ -163,7 +163,7 @@ As with functions, `Required` enforces the presence of an argument. An explicit 
 
 ## Inheritance and overriding
 
-HN1 supports single inheritance. A class can stand on its own or name one immediate base with `inherits`. There is no implicit universal base class.
+HN supports single inheritance. A class can stand on its own or name one immediate base with `inherits`. There is no implicit universal base class.
 
 An inherited application method or property can be replaced only by an explicit, compatible `override`. The base class must supply an eligible application member. A native member with the same name gives the descendant no override rights.
 
@@ -194,7 +194,7 @@ If the inherited property has storage, that storage and its initializer remain w
 
 ### Abstract and final members
 
-An abstract class can provide common behavior while leaving specific operations to descendants. HN1 supports abstract instance properties as well as abstract methods.
+An abstract class can provide common behavior while leaving specific operations to descendants. HN supports abstract instance properties as well as abstract methods.
 
 ```harbour
 class Shape abstract
@@ -267,11 +267,11 @@ Class initialization takes place on first active use. Constructing an instance, 
 
 Synchronized methods on the same owner share its protection. An override must preserve the synchronization requirement. Argument evaluation occurs before entry into the protected body.
 
-HN1 reserves synchronized methods for short operations. Blocking I/O, Task or Queue waits, and suspension are excluded. Synchronization by itself grants no permission to pass an object or an external resource to another Task.
+HN reserves synchronized methods for short operations. Blocking I/O, Task or Queue waits, and suspension are excluded. Synchronization by itself grants no permission to pass an object or an external resource to another Task.
 
 ## Method references and the Callable datatype
 
-A method can be invoked immediately or saved for later execution. HN1 uses `@` and empty parentheses to obtain a `Callable` for a named function, an instance method, or a class method.
+A method can be invoked immediately or saved for later execution. HN uses `@` and empty parentheses to obtain a `Callable` for a named function, an instance method, or a class method.
 
 | Expression | Effect |
 | --- | --- |
@@ -289,7 +289,7 @@ local l_cOutput  Text     := l_fnRender:Exec("PDF")
 
 The instance expression is evaluated once when the reference is acquired. Reassigning or releasing `l_oReport` later leaves the Callable bound to the original object. A class method reference requires no instance. Acquiring it alone does not trigger class initialization.
 
-**HN1 does not allow a direct reference to a property.** A program can read `l_oReport:p_cTitle` or assign to it when permitted. It cannot use `@l_oReport:p_cTitle` to pass the property by reference. This rule also applies to stored properties. HN1 also excludes `@super:Method()`.
+**HN does not allow a direct reference to a property.** A program can read `l_oReport:p_cTitle` or assign to it when permitted. It cannot use `@l_oReport:p_cTitle` to pass the property by reference. This rule also applies to stored properties. HN also excludes `@super:Method()`.
 
 A Callable and a CodeBlock are distinct datatypes. Both use the special invocation form `:Exec(...)` and run synchronously. For example, the body of a saved calculation can call `:!Round(2)` on a Number. The caller still invokes the calculation through `:Exec(...)`.
 
@@ -344,7 +344,7 @@ using ExportSession()
 endusing
 ```
 
-The `with` block selects an existing window. The `using` block constructs an instance of the application's `ExportSession` class and passes it to `WriteResults()`. Cleanup runs on normal completion, early return, or exception. HN1 requires direct construction in the `using` header.
+The `with` block selects an existing window. The `using` block constructs an instance of the application's `ExportSession` class and passes it to `WriteResults()`. Cleanup runs on normal completion, early return, or exception. HN requires direct construction in the `using` header.
 
 After closure, remaining references and saved methods can no longer access the object's ordinary members. The native `:!ClassName` and `:!LibraryAlias` observations remain available. Releasing the last closed reference does not run the destructor again.
 
@@ -381,7 +381,7 @@ These rules allow the public declaration to remain stable as the implementation 
 
 - [Multiple return values in HarbourNova](HarbourNova_Multiple_Returns_Developer_Overview.md)
 - [Local SQL and row objects](HarbourNova_Local_SQL_Developer_Overview.md#results-remain-useful-to-ordinary-hn-code)
-- [The HN1 Number datatype](HarbourNova_HN1_Number_Data_Type.md)
+- [The HN Number datatype](HarbourNova_Number_Data_Type.md)
 - [Building HarbourNova applications](HarbourNova_Build_Toolset_Developer_Overview.md)
 - [Browse the public HarbourNova design articles](.)
 - [HarbourNova users community](https://groups.google.com/g/harbournova-users)

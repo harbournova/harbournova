@@ -4,17 +4,17 @@ Copyright 2026 Eric Lendvai (WA-USA)
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 
-# HarbourNova HN1: Why the Number Data Type Matters
+# Why the Number datatype matters in HarbourNova
 
 *Exact decimal arithmetic, PostgreSQL-aligned capacity, and native support across variables, functions, collections, properties, and Globals.*
 
-**Updated December 18, 2026.** HN1 combines exact decimal arithmetic with native Number properties and methods. This article covers the value itself, how to control rounding, and where that precision carries through to collections and database work.
+**Updated December 19, 2026.** HN combines exact decimal arithmetic with native Number properties and methods. This article covers the value itself, how to control rounding, and where that precision carries through to collections and database work.
 
 The language type is named **`Number`**; “numeric” describes its purpose and its relationship to database types such as PostgreSQL `numeric`.
 
 A database can preserve a decimal value perfectly, yet an application can lose some of its digits as soon as it reads that value into an unsuitable numeric type. A calculation can look correct on screen while carrying a small approximation internally. A large total can absorb a small adjustment so completely that formatting the final result cannot recover it.
 
-HN1 addresses these problems with a native exact decimal type. `Number` supports ordinary decimal values and very large values through the same language type, uses variable-sized decimal storage, and keeps decimal arithmetic in the decimal domain.
+HN addresses these problems with a native exact decimal type. `Number` supports ordinary decimal values and very large values through the same language type, uses variable-sized decimal storage, and keeps decimal arithmetic in the decimal domain.
 
 Its capacity is substantial: **up to 131,072 digits before the decimal point and 16,383 after it**. But the benefit starts with something as small as `0.1`.
 
@@ -50,7 +50,7 @@ The mathematical result is exactly `0.3`. With ordinary IEEE binary64 arithmetic
 
 The reason is representation. Many finite decimal fractions, including `0.1`, have infinitely repeating binary expansions. A finite binary floating-point value must approximate them. A shorter display can hide that approximation, but it does not change the stored value. This is a general property of binary floating point, as explained in the [Python documentation on floating-point arithmetic][float-background].
 
-HN decimal literals are exact `Number` values. Under HN1 semantics:
+HN decimal literals are exact `Number` values. Under HN semantics:
 
 ```harbour
 local l_nFirst  Number := 0.10
@@ -105,7 +105,7 @@ Large capacity serves several practical purposes:
 - Calculations can retain useful intermediate digits before applying a business rounding rule.
 - The same public type handles everyday values and values that exceed machine integer or conventional fixed decimal capacities.
 
-There is no separate public `BigNumber` that application code must select when a value grows. HN1 incorporates that capability into `Number` itself.
+There is no separate public `BigNumber` that application code must select when a value grows. HN incorporates that capability into `Number` itself.
 
 The limits are finite, and enormous calculations still consume memory and processing time. If a result exceeds an applicable range or resource limit, HN reports the failure. It does not silently substitute a floating-point approximation to make the operation succeed.
 
@@ -222,7 +222,7 @@ No finite decimal type can store an infinite sequence of threes. HN returns a ro
 
 The distinction is essential: **rounding required by a finite decimal result is deliberate decimal behavior**. It is different from approximating a perfectly representable decimal input before the calculation even begins.
 
-Storage capacity and an operation's result scale are also different. HN1's ordinary division rule calculates a result scale, capped at 1,000 fractional places; many divisions use far fewer. The 16,383-place capacity describes what a `Number` can retain, not a request to calculate every quotient to that many places. Even a terminating quotient can require rounding if it exceeds the selected result scale.
+Storage capacity and an operation's result scale are also different. HN's ordinary division rule calculates a result scale, capped at 1,000 fractional places; many divisions use far fewer. The 16,383-place capacity describes what a `Number` can retain, not a request to calculate every quotient to that many places. Even a terminating quotient can require rounding if it exceeds the selected result scale.
 
 The example uses `1.0/3.0` to make the Number operands explicit. Division in the fixed-integer domain truncates toward zero. A typed Number context can also establish decimal arithmetic for literal expressions.
 
@@ -484,7 +484,7 @@ Other major databases also provide exact decimal types:
 
 | System and type | Decimal capacity | Important qualification |
 | --- | --- | --- |
-| **HN1 `Number`** | Up to **131,072 integer digits** and **16,383 fractional places** | Unconstrained capacity; declarations and operations impose their own applicable rules. |
+| **HN `Number`** | Up to **131,072 integer digits** and **16,383 fractional places** | Unconstrained capacity; declarations and operations impose their own applicable rules. |
 | [PostgreSQL 18 `numeric` / `decimal`][pg-numeric] | Up to **131,072 integer digits** and **16,383 fractional places** | Explicitly declared precision is limited to 1,000. |
 | [SQL Server `decimal` / `numeric`][sqlserver-numeric] | Up to **38 total digits** | Fractional digits are part of the total precision. |
 | [MySQL 8.4 `DECIMAL`][mysql-decimal] | Up to **65 total digits**, including up to **30 fractional digits** | Scale cannot exceed total precision. |
@@ -508,7 +508,7 @@ PostgreSQL alignment also does not mean every HN language rule is identical to S
 
 ## Number in Cursors and Local SQL
 
-A [Tensor](HarbourNova_Tensors_HN1_Developer_Article.md) can store exact Number cells. A Cursor can declare Number fields with independent precision and scale, preserve their values in records, and retain those constraints in schema descriptions. Its orders and scans can operate on those fields.
+A [Tensor](HarbourNova_Tensors_Developer_Article.md) can store exact Number cells. A Cursor can declare Number fields with independent precision and scale, preserve their values in records, and retain those constraints in schema descriptions. Its orders and scans can operate on those fields.
 
 [Local SQL](HarbourNova_Local_SQL_Developer_Overview.md#precision-is-part-of-correctness) has a separate expression evaluator. Storing an exact decimal in a Cursor does not enable decimal SQL calculations or aggregates. The following query illustrates the **intended aggregate contract** for a future decimal query. It requires `sum` support beyond the current evaluator.
 
@@ -556,7 +556,7 @@ The boundary principle is the same in each case: preserve decimal meaning from t
 
 For lossless persistence, a saved Number must describe its semantic value and scale. Reloading it should not depend on an allocation layout, an address, or whichever internal optimization was active when it was saved.
 
-## Why this is an important HN1 feature
+## Why this is an important HN feature
 
 It is easy to judge a numeric type by the largest number it can hold. For most applications, the more consequential questions are much smaller:
 

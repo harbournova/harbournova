@@ -4,17 +4,17 @@ Copyright 2026 Eric Lendvai (WA-USA)
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 
-# HarbourNova after the HN1 Beta: Native performance and a pragmatic C/Rust strategy
+# Native performance after the HarbourNova Beta
 
 *Why I am retaining C at HarbourNova's core, how explicit types can improve performance, and where selective Rust components may eventually make sense.*
 
-**Developer overview — revised December 18, 2026**
+**Developer overview — revised December 19, 2026**
 
-> **Scope:** This article presents my approved **post-Beta performance direction** and areas for future investigation. It is not a claim that these optimizations or Rust migrations have been implemented, a promise of a particular speedup, or an expansion of the HN1 Beta feature list. Any implementation will require separate evaluation and selection.
+> **Scope:** This article presents my approved **post-Beta performance direction** and areas for future investigation. It is not a claim that these optimizations or Rust migrations have been implemented, a promise of a particular speedup, or an expansion of the HarbourNova Beta feature list. Any implementation will require separate evaluation and selection.
 
 I want HarbourNova to make it practical to build substantial business and data-oriented applications in a language that is expressive, approachable, and efficient. Developers should be able to write a small function without thinking about its machine-code implementation. At the same time, the compiler should take advantage of information already available to it instead of introducing unnecessary runtime work.
 
-**After the HN1 Beta release, I intend to measure where execution time and memory are spent, investigate the highest-value opportunities, and retain only optimizations that preserve HarbourNova's language behavior.**
+**After the HarbourNova Beta release, I intend to measure where execution time and memory are spent, investigate the highest-value opportunities, and retain only optimizations that preserve HarbourNova's language behavior.**
 
 This is an evolution of the current architecture—not a restart, a new language, or a commitment to rewrite the compiler in Rust.
 
@@ -24,7 +24,7 @@ The HarbourNova compiler and much of its runtime are rooted in C. C is well suit
 
 Rust is also a capable systems language. Its ownership and type system help prevent many memory-management errors **in code that actually benefits from Rust's safe abstractions**. Rust is not inherently faster than C for an equivalent operation, and a compiler written in Rust does not automatically make the applications it generates memory-safe.
 
-Replacing HN's established C compiler, runtime, garbage collector, calling conventions, and module infrastructure would mean rebuilding and revalidating a substantial amount of behavior. That is not a sensible prerequisite for releasing HN1 or improving the performance of HN applications.
+Replacing HN's established C compiler, runtime, garbage collector, calling conventions, and module infrastructure would mean rebuilding and revalidating a substantial amount of behavior. That is not a sensible prerequisite for releasing HN or improving the performance of HN applications.
 
 I am not rejecting Rust. HarbourNova already uses Rust for **`hnmake`**, its native build coordinator. I also intend to consider Rust for isolated components where its safety guarantees offer a concrete advantage. But the C core and the existing HN value, runtime, and HNB module contracts remain the foundation for now.
 
@@ -110,14 +110,14 @@ The engineering plan is organized into possible phases. **None is automatically 
 
 | Phase | Investigation | Evidence required |
 | --- | --- | --- |
-| **Measure HN1 Beta** | Establish reproducible timing, executable-size, allocation, and memory baselines. | Defined compiler/runtime revisions, toolchain settings, and representative workloads. |
+| **Measure the Beta** | Establish reproducible timing, executable-size, allocation, and memory baselines. | Defined compiler/runtime revisions, toolchain settings, and representative workloads. |
 | **Direct-call experiments** | Start with proven zero-argument calls, then examine small typed functions. | Identical semantics and measured improvement over the existing HN path. |
 | **Typed and native operations** | Evaluate explicit-type fast paths, native properties, and catalog-resolved APIs. | Preserve application dispatch, native receiver checks, and error behavior. |
 | **Value and memory costs** | Identify avoidable copies, allocations, conversions, and reference-management work. | Reduced overhead without GC, lifetime, or sharing regressions. |
 | **Application workloads** | Study Tensors, Cursors, HNB, FastCGI, and Task-based execution. | Benefits on realistic workloads, including memory stability and latency. |
 | **Selective Rust evaluation** | Investigate isolated, high-risk native components where safe Rust could improve reliability. | A clear interoperability boundary and demonstrated safety/maintenance benefit. |
 
-The native-performance investigations are an approved **post-Beta** direction. The Rust candidates are examples for future evaluation, not a newly scheduled HN1, HN2, or HN3 rewrite.
+The native-performance investigations are an approved **post-Beta** direction. The Rust candidates are examples for future evaluation, with no rewrite scheduled.
 
 ## Can HarbourNova approach C or Rust execution speed?
 
@@ -125,13 +125,13 @@ For a simple operation whose types and call target are fully known, I believe it
 
 Whole applications are more complex. Dynamic dispatch, exact decimal values, object sharing, I/O, database operations, and runtime services have legitimate costs. Comparisons are meaningful only when programs perform equivalent work with equivalent semantics.
 
-**My standard will be to measure HN against a validated HN baseline, preserve behavior, and publish results with their limitations.**
+**My standard will be to measure each change against a validated HarbourNova baseline, preserve behavior, and publish results with their limitations.**
 
 ## A personal commitment to the project
 
 HarbourNova is a **single-developer initiative**. I use AI-assisted development tools, but the architectural decisions, technical review, priorities, and responsibility for what is released are mine. I do not present HarbourNova as the work of a development team.
 
-My immediate priority is completing and releasing the HN1 Beta. After that, I intend to improve performance where measurements justify it, preserve the dynamic features that make HN useful, and introduce additional Rust components only where their advantages are clear.
+My immediate priority is completing and releasing the HarbourNova Beta. After that, I intend to improve performance where measurements justify it, preserve the dynamic features that make HN useful, and introduce additional Rust components only where their advantages are clear.
 
 **The goal is not to make HarbourNova look like C or Rust. It is to make HarbourNova applications efficient and dependable without giving up what makes HarbourNova useful.**
 

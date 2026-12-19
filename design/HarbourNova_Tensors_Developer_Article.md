@@ -6,11 +6,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # HarbourNova Tensors: adaptable storage for real application data
 
-*An introduction to the native Tensor collection in HN1.*
+*An introduction to the native Tensor collection in HN.*
 
-**Developer overview — updated December 18, 2026**
+**Developer overview — updated December 19, 2026**
 
-HN1 introduces **Tensor**, a native collection for data organized into an explicit shape. A Tensor can serve as a one-dimensional sequence, a two-dimensional table of values, or a higher-dimensional structure such as product × warehouse × month. A rank-0 Tensor represents a single scalar cell.
+HN introduces **Tensor**, a native collection for data organized into an explicit shape. A Tensor can serve as a one-dimensional sequence, a two-dimensional table of values, or a higher-dimensional structure such as product × warehouse × month. A rank-0 Tensor represents a single scalar cell.
 
 Its most useful feature is the separation between **the data your program sees** and **the representation HN uses to store it**. A Tensor has a defined shape and ordinary indexed access, while its storage can adapt to how much data is present and how often values repeat. The same Tensor can use dense or sparse storage, with direct values or dictionary encoding, without requiring the application to replace it with a different collection type. [1, 3]
 
@@ -50,7 +50,7 @@ Here, “Array” refers to HN's ordinary Array collection and conventional nest
 | 3 | `[100, 20, 12]` | For example, product × warehouse × month |
 | 4 | `[100, 20, 12, 5]` | The same structure with a fourth axis, such as scenario |
 
-HN1 uses a general rank-N foundation. It is not restricted to matrices or rank 2. A matrix is a useful name for a rank-2 Tensor; it does not require a separate runtime type. [1, 2]
+HN uses a general rank-N foundation. It is not restricted to matrices or rank 2. A matrix is a useful name for a rank-2 Tensor; it does not require a separate runtime type. [1, 2]
 
 For a shape with at least one axis, the logical cell count is the product of its dimensions. A `[100, 20, 12]` Tensor therefore has 24,000 logical cells, whether all, some, or none are populated.
 
@@ -95,9 +95,9 @@ A rank-1 Tensor retains its Tensor identity. Use `hn_TensorToArray()` when a rou
 
 ## 4. Support for the HN value system
 
-HN1 Tensor cells hold scalar values. The supported families include Boolean, the fixed-width integer types, Number, Float, Text, Raw and bit strings. Every cell can also hold NULL. A useful example is a grid of exact decimal prices in which a missing quote and a price of zero have different meanings.
+HN Tensor cells hold scalar values. The supported families include Boolean, the fixed-width integer types, Number, Float, Text, Raw and bit strings. Every cell can also hold NULL. A useful example is a grid of exact decimal prices in which a missing quote and a price of zero have different meanings.
 
-**A Tensor with an `Any` cell contract** can mix supported scalar types. For example, one cell might contain a product code as Text, another an Integer count and a third a Number price. `Any` still respects the Tensor's cell rules. Arrays, Hashes, nested Tensors, application objects, Callables, CodeBlocks and handles cannot be stored as cells in this HN1 model.
+**A Tensor with an `Any` cell contract** can mix supported scalar types. For example, one cell might contain a product code as Text, another an Integer count and a third a Number price. `Any` still respects the Tensor's cell rules. Arrays, Hashes, nested Tensors, application objects, Callables, CodeBlocks and handles cannot be stored as cells in this model.
 
 **A Tensor with a specific cell type** applies that contract to all non-NULL cells. An alias or a storage-format change cannot bypass it. When calling `hn_NewTensor()`, an optional second Tensor supplies the cell contract. The shape comes from the first argument, and the new cells start at NULL. Omitting the prototype or supplying NULL selects Any.
 
@@ -210,7 +210,7 @@ An ordinary Array may already share repeated Text payloads. It would therefore b
 
 ### Which values can share a dictionary entry?
 
-Dictionary encoding applies to eligible immutable scalars. A value can be eligible for storage in a Tensor without being eligible for dictionary encoding. HN must preserve every observable distinction. For example, `1.2` and `1.20` compare equal numerically, but their [retained scales](HarbourNova_HN1_Number_Data_Type.md#equality-retained-scale-and-numeric-keys) differ. Reading either cell must return the scale originally stored. [1, 8]
+Dictionary encoding applies to eligible immutable scalars. A value can be eligible for storage in a Tensor without being eligible for dictionary encoding. HN must preserve every observable distinction. For example, `1.2` and `1.20` compare equal numerically, but their [retained scales](HarbourNova_Number_Data_Type.md#equality-retained-scale-and-numeric-keys) differ. Reading either cell must return the scale originally stored. [1, 8]
 
 ## 8. Storage can change while the Tensor stays the same
 
@@ -232,7 +232,7 @@ This sequence illustrates possible choices, not mandatory thresholds or a guaran
 
 Representation changes preserve the Tensor's identity, shape, values, cell contract, and normal alias relationships. Applications do not need to replace every reference because the storage strategy changed.
 
-The HN1 constructor takes a shape and an optional prototype. The runtime chooses the representation. More detailed storage hints and inspection belong to the wider Tensor design.
+The HN constructor takes a shape and an optional prototype. The runtime chooses the representation. More detailed storage hints and inspection belong to the wider Tensor design.
 
 Automatic adaptation is a policy, not a claim that every Tensor always occupies the mathematically smallest possible number of bytes. Conversions have costs, and dense storage can be the better choice for dense workloads.
 
@@ -385,9 +385,9 @@ The sharing design separates three operations.
 2. **Immutable publication.** Where supported by the Task and storage contracts, publication makes the completed identity permanently read-only for all aliases. Each admitted reader sees the same version.
 3. **Revision.** To change a published dataset, edit a separate copy. Readers holding the earlier version continue to see it.
 
-`:!AsConst()` makes a snapshot. It performs no cross-Task handoff. For example, a Task argument that uses an approved scalar Tensor capture preserves the shape, contract and values independently. Access to a single published identity by several Tasks requires separate lifetime and publication support. The HN1 Tensor member interface alone supplies no such permission. [5, 8]
+`:!AsConst()` makes a snapshot. It performs no cross-Task handoff. For example, a Task argument that uses an approved scalar Tensor capture preserves the shape, contract and values independently. Access to a single published identity by several Tasks requires separate lifetime and publication support. The HN Tensor member interface alone supplies no such permission. [5, 8]
 
-A parallel import can divide the source into independent partitions. Each worker returns data through an admitted result type, and the owner assembles the final grid. This avoids simultaneous edits to the same shape or dictionary. HN1 has no shared-mutable Tensor mode. The HN2 design considers that mode separately and keeps previously published versions immutable.
+A parallel import can divide the source into independent partitions. Each worker returns data through an admitted result type, and the owner assembles the final grid. This avoids simultaneous edits to the same shape or dictionary. HN has no shared-mutable Tensor mode. The planned extension considers that mode separately and keeps previously published versions immutable.
 
 ## 15. Why this matters for application data and Cursors
 
@@ -395,7 +395,7 @@ A rank-2 Tensor is a useful rectangular data container. It can represent importe
 
 A Cursor adds record-oriented semantics such as named columns, column metadata, record navigation, and indexes. A Tensor supplies coordinate-oriented storage and a common cell contract. The two are useful at different levels.
 
-The HN1 Cursor engine reuses Tensor storage for eligible schemas. Application code still sees the Cursor's schema and the WorkArea's navigation state. Reusing storage does not expose a Cursor as a Tensor.
+The HN Cursor engine reuses Tensor storage for eligible schemas. Application code still sees the Cursor's schema and the WorkArea's navigation state. Reusing storage does not expose a Cursor as a Tensor.
 
 Use `hn_CursorToTensor()` for a positional snapshot of a supported Cursor or open WorkArea. The result has independent storage and follows live record storage order. It carries no field names, indexes or navigation position. Keep the [Cursor and WorkArea](HarbourNova_Local_SQL_Developer_Overview.md#cursor-data-and-workarea-navigation) when later steps need those features. [3, 8]
 
@@ -403,7 +403,7 @@ For developers converting code that uses rectangular Arrays, Tensor also provide
 
 ## 16. Serialization and reload: planned persistence
 
-**Serialization and reload are part of the wider Tensor design. This capability is described here as planned; it is separate from the HN1 storage features above.**
+**Serialization and reload are part of the wider Tensor design. This capability is described here as planned; it is separate from the HN storage features above.**
 
 The planned model converts a Tensor to an HN Raw byte representation and reconstructs a Tensor from those bytes. The bytes can then be used for file storage, caching, transport, or a suitable database binary field. [1]
 
@@ -424,7 +424,7 @@ Advisory storage hints can travel with the data, but remain advisory after reloa
 
 A Tensor can hold values that do not have a portable serialized representation.
 
-The wider serialization design can describe nested collections with portable representations. The HN1 scalar cell rules still apply to every Tensor. An Array that contains a Tensor is different from a Tensor whose cell would contain an Array.
+The wider serialization design can describe nested collections with portable representations. The HN scalar cell rules still apply to every Tensor. An Array that contains a Tensor is different from a Tensor whose cell would contain an Array.
 
 Class instances, executable values, database connections, file handles, WorkAreas, and similar runtime-bound values are excluded unless a future specification explicitly defines a safe portable encoding.
 
@@ -453,16 +453,16 @@ The strongest cases for Tensor are those where dimensions, sparsity, repetition,
 
 ## Design references
 
-The HN1 scope and current member names reflect the later scalar-cell and ownership decisions. The sections on shared publication and serialization distinguish the broader design from the operations a program can use on a local Tensor.
+The current scope and current member names reflect the later scalar-cell and ownership decisions. The sections on shared publication and serialization distinguish the broader design from the operations a program can use on a local Tensor.
 
 1. **HarbourNova Tensor Architecture Review Checkpoint, October 7, 2026** — rank and shape, cell contracts, NULL, adaptive storage, growth, resizing, iteration, copy semantics, and planned serialization.
-2. **HN1 Tensor Foundation specification, October 13–14, 2026** — rank-N foundation, indexing edge cases, coordinate-preserving resize, failure atomicity, and the per-Tensor synchronization direction.
-3. **HN1 Tensor storage scope and Cursor sequencing decisions, October 19, 2026** — adaptive sparse/direct/dictionary storage in HN1 and Tensor-first Cursor integration.
+2. **HN Tensor Foundation specification, October 13–14, 2026** — rank-N foundation, indexing edge cases, coordinate-preserving resize, failure atomicity, and the per-Tensor synchronization direction.
+3. **HN Tensor storage scope and Cursor sequencing decisions, October 19, 2026** — adaptive sparse/direct/dictionary storage in HN and Tensor-first Cursor integration.
 4. **HN native value member decisions, October 2026 and December 17, 2026** — native properties, method calls, chaining, and separate application and native selectors.
 5. **HN Concurrency Overall Architecture, September 30, 2026, and subsequent collection decisions** — Tasks, Jobs, communication, and short protected operations.
 6. **NumPy: [The N-dimensional array](https://numpy.org/doc/stable/reference/arrays.ndarray.html)** — background comparison for multidimensional array terminology.
 7. **Apache Arrow: [Dictionary-encoded layout](https://arrow.apache.org/docs/format/Columnar.html#dictionary-encoded-layout)** — background comparison for repeated-value encoding.
-8. **HN1 Tensor scope and completion decisions, October 27–November 14, 2026** — scalar cells, protected aliases, snapshots, conversion, Cursor storage and deferred cross-Task integration.
+8. **HN Tensor scope and completion decisions, October 27–November 14, 2026** — scalar cells, protected aliases, snapshots, conversion, Cursor storage and deferred cross-Task integration.
 
 The numerical storage examples in this article are illustrative calculations using stated assumptions, not measured HN performance results.
 

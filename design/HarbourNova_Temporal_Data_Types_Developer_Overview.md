@@ -4,13 +4,13 @@ Copyright 2026 Eric Lendvai (WA-USA)
 SPDX-License-Identifier: GPL-3.0-or-later
 -->
 
-# HarbourNova HN1 Temporal Data Types
+# Temporal data types in HarbourNova
 
-**Developer Design Overview — Revision 003, December 18, 2026**
+**Developer Design Overview — Revision 003, December 19, 2026**
 
-HN1 has six temporal types. It uses explicit UTC offsets to resolve instants, preserves recorded time-zone information, and supports deterministic parsing and display. The distinction matters whenever a time appears twice on a clock or a database stores fewer fractional digits than the application.
+HN has six temporal types. It uses explicit UTC offsets to resolve instants, preserves recorded time-zone information, and supports deterministic parsing and display. The distinction matters whenever a time appears twice on a clock or a database stores fewer fractional digits than the application.
 
-| HN1 | HN2 design |
+| Current design | Planned extensions |
 | --- | --- |
 | Fixed offsets and preservation of a supplied zone name | Named-zone rules, historical conversions and daylight-saving resolution |
 | Invariant ISO-oriented parsing and default Text | Regional temporal pictures, compatibility formats and CLDR localization |
@@ -21,9 +21,9 @@ HN1 has six temporal types. It uses explicit UTC offsets to resolve instants, pr
 
 Database applications frequently confuse three things that are not interchangeable: a *calendar date*, an *instant on the global timeline*, and a *calendar-relative period*. That confusion produces subtle defects around daylight-saving changes, historical time zones, month-end calculations, financial reporting, and database interchange.
 
-HN1 uses nanosecond resolution and preserves details of the original timestamp that a PostgreSQL `timestamptz` column alone cannot retain.
+HN uses nanosecond resolution and preserves details of the original timestamp that a PostgreSQL `timestamptz` column alone cannot retain.
 
-## The six HN1 temporal types
+## The six HN temporal types
 
 | Type | Meaning | Typical use |
 | --- | --- | --- |
@@ -34,11 +34,11 @@ HN1 uses nanosecond resolution and preserves details of the original timestamp t
 | `Duration` | Exact elapsed nanoseconds | Timeouts, elapsed execution time, measuring an event |
 | `Interval` | Months, calendar days, and elapsed nanoseconds as distinct components | Add one calendar month, schedule the next billing date |
 
-Zone names such as `America/Los_Angeles` are Text. HN1 can preserve a name supplied alongside an explicit offset. It has no separate public `TimeZone` or `TimeTZ` datatype.
+Zone names such as `America/Los_Angeles` are Text. HN can preserve a name supplied alongside an explicit offset. It has no separate public `TimeZone` or `TimeTZ` datatype.
 
 ## 1. `Date`: a calendar day, not an instant
 
-`Date` uses a **proleptic Gregorian calendar** across its complete range, including dates before the Gregorian calendar was historically adopted. There is no region-dependent Julian/Gregorian cutover. HN1 supports BC dates and the familiar year sequence **1 BC → AD 1**, with no public year zero.
+`Date` uses a **proleptic Gregorian calendar** across its complete range, including dates before the Gregorian calendar was historically adopted. There is no region-dependent Julian/Gregorian cutover. HN supports BC dates and the familiar year sequence **1 BC → AD 1**, with no public year zero.
 
 Finite dates range from **November 24, 4714 BC through December 31, 5,874,897 AD**. `Date` also supports negative and positive infinity. The constructor returns a Date and an Error in separate positions.
 
@@ -87,7 +87,7 @@ l_dtMeeting,l_errMeeting := hn_NewTimestamp(iYear   = 2027,;
                                             iSecond = 0)
 ```
 
-A Timestamp alone cannot identify which occurrence of `01:30` the caller meant. To identify an instant in HN1, supply the offset that applied to that occurrence.
+A Timestamp alone cannot identify which occurrence of `01:30` the caller meant. To identify an instant in HN, supply the offset that applied to that occurrence.
 
 ### Fractional precision on assignment
 
@@ -114,7 +114,7 @@ For example, these three inputs represent the same UTC instant.
 2027-11-07 08:30:00+00:00
 ```
 
-Write the offset immediately after the time, with one space before an optional bracketed name. Offsets can include seconds. HN1 uses the offset to identify the instant and keeps the supplied name as recorded information without verifying it against a time-zone database.
+Write the offset immediately after the time, with one space before an optional bracketed name. Offsets can include seconds. HN uses the offset to identify the instant and keeps the supplied name as recorded information without verifying it against a time-zone database.
 
 ### Equality: same instant versus same recorded information
 
@@ -149,9 +149,9 @@ For the valid `l_dtMeeting` above, `MeetingInUTC(l_dtMeeting)` returns `08:30` U
 
 ### When the clock repeats an hour
 
-The same local `01:30` with offset `-08:00` denotes `09:30` UTC, one hour later. A zone name alone leaves HN1 without the offset it needs. A name-only parse returns an Error. HN1 never substitutes the machine's current offset for the missing information.
+The same local `01:30` with offset `-08:00` denotes `09:30` UTC, one hour later. A zone name alone leaves HN without the offset it needs. A name-only parse returns an Error. HN never substitutes the machine's current offset for the missing information.
 
-The HN2 design uses the later occurrence for an ambiguous local time. For a nonexistent time in a spring gap the default is rejection. An explicit shift-forward policy advances by the actual size of the gap. An explicit offset remains authoritative when a name accompanies it.
+The planned extension uses the later occurrence for an ambiguous local time. For a nonexistent time in a spring gap the default is rejection. An explicit shift-forward policy advances by the actual size of the gap. An explicit offset remains authoritative when a name accompanies it.
 
 ## 5. `Duration`: elapsed time without calendar ambiguity
 
@@ -171,7 +171,7 @@ PT0.000000001S
 
 Use `hn_NewDurationFromSeconds()` or `hn_NewDurationFromNanoseconds()` to construct a finite Duration. Both return `(Duration,Error)`. The supplied quantity must represent an integral count of nanoseconds.
 
-`Duration / Duration` produces a `Number` under the [decimal division rules](HarbourNova_HN1_Number_Data_Type.md). Scaling a Duration by a fixed integer or Number must yield an integral number of nanoseconds within range. For example, half of two nanoseconds is valid. Half of one nanosecond raises an error.
+`Duration / Duration` produces a `Number` under the [decimal division rules](HarbourNova_Number_Data_Type.md). Scaling a Duration by a fixed integer or Number must yield an integral number of nanoseconds within range. For example, half of two nanoseconds is valid. Half of one nanosecond raises an error.
 
 ## 6. `Interval`: calendar-relative operations
 
@@ -181,7 +181,7 @@ Use `hn_NewDurationFromSeconds()` or `hn_NewDurationFromNanoseconds()` to constr
 - Signed **32-bit calendar days** (weeks normalize to days).
 - Signed **128-bit elapsed nanoseconds**.
 
-A calendar day (`P1D`) is **not** the same as 24 elapsed hours (`PT24H`). Likewise, one calendar month is not interchangeable with 30 days. HN1 preserves mixed signs instead of silently converting calendar units to elapsed seconds.
+A calendar day (`P1D`) is **not** the same as 24 elapsed hours (`PT24H`). Likewise, one calendar month is not interchangeable with 30 days. HN preserves mixed signs instead of silently converting calendar units to elapsed seconds.
 
 ```text
 P1M             one calendar month
@@ -223,13 +223,13 @@ For finite inputs, the principal operator results are as follows.
 | `TimestampTZ ± Interval` | `TimestampTZ`, applying the calendar components at the recorded fixed offset |
 | `Duration / Duration` | `Number`, subject to ordinary decimal division and its rounding policy |
 
-A fixed-offset `TimestampTZ` retains that offset during arithmetic. For a finite timestamp carrying a zone name, a nonzero finite shift requires zone rules and raises an error in HN1. Comparison, instant subtraction and a zero shift need no provider. A zero shift preserves every recorded detail. For an Interval, all three components must be zero.
+A fixed-offset `TimestampTZ` retains that offset during arithmetic. For a finite timestamp carrying a zone name, a nonzero finite shift requires zone rules and raises an error in HN. Comparison, instant subtraction and a zero shift need no provider. A zero shift preserves every recorded detail. For an Interval, all three components must be zero.
 
 `Date`, `Timestamp`, `TimestampTZ`, `Duration`, and `Interval` support genuine ±infinity states, distinct from `NULL` and from finite extrema. Indeterminate arithmetic raises structured errors. `Time` has no infinity state, and HN defines no temporal NaN.
 
 ## 8. Parsing and formatting
 
-Each HN1 parser returns a typed value and an Error. Here are representative inputs and the first result on success.
+Each HN parser returns a typed value and an Error. Here are representative inputs and the first result on success.
 
 | Call | First result |
 | --- | --- |
@@ -254,23 +254,23 @@ else
 endif
 ```
 
-`hn_ParseTimestampTZ()` accepts an optional `iGapPolicy`. HN1 still requires an explicit offset for a finite value even when a policy is supplied. Use a numeric offset or `Z` for UTC.
+`hn_ParseTimestampTZ()` accepts an optional `iGapPolicy`. HN still requires an explicit offset for a finite value even when a policy is supplied. Use a numeric offset or `Z` for UTC.
 
 Native date entry uses at least four year digits. `22.11.51` has no inferred century, and `03/04/2027` has no inferred order. Regional settings and legacy `SET DATE`, `SET CENTURY` and `SET EPOCH` commands do not affect parsing. Year zero, leap seconds and fractions longer than nine digits are rejected.
 
 Default human-readable temporal output uses unambiguous ISO-oriented forms. For `TimestampTZ`, the default preserves the offset and optional bracketed name, but the shortest-default fractional formatting is **not by itself a lossless serialization format** because the originally written number of fractional digits participates in strict identity.
 
-The HN1 call `hn_ValueToText(l_dtzStart)` produces one invariant Text result for a valid input. Omit the format and locale parameters or supply `NULL`. Keep the typed value when the original precision matters.
+The HN call `hn_ValueToText(l_dtzStart)` produces one invariant Text result for a valid input. Omit the format and locale parameters or supply `NULL`. Keep the typed value when the original precision matters.
 
-### Regional formatting and zone rules in HN2
+### Regional formatting and zone rules in a later release
 
 The **HarbourNova Format Standard (HNFS)** defines the design for picture-based presentation. The temporal design uses `yyyy` for the year, `MM` for the month, `mm` for minutes, `HH` for a 24-hour clock and up to nine `S` positions for fractional seconds. A short year, if used for display, cannot be treated as a full year on input.
 
-The HN2 design also provides for explicit PostgreSQL (`PG:`), Harbour (`HB:`), Visual FoxPro (`VFP:`) and Python (`PY:`) compatibility pictures. Output formatting leaves the stored value, instant and recorded metadata intact. Numeric formatting has its own release scope.
+The planned extension also provides for explicit PostgreSQL (`PG:`), Harbour (`HB:`), Visual FoxPro (`VFP:`) and Python (`PY:`) compatibility pictures. Output formatting leaves the stored value, instant and recorded metadata intact. Numeric formatting has its own release scope.
 
 ## 9. Local IANA/CLDR provider and deterministic behavior
 
-HN1 can read a resolved instant and its stored offset independently of the installed time-zone database. It can also display the original zone spelling. The design for HN2 adds a versioned local provider for IANA history, aliases, daylight-saving transitions, Windows zone mappings and CLDR language data.
+HN can read a resolved instant and its stored offset independently of the installed time-zone database. It can also display the original zone spelling. The planned extension adds a versioned local provider for IANA history, aliases, daylight-saving transitions, Windows zone mappings and CLDR language data.
 
 The provider design uses `hn_tzdb.dll` on Windows and `libhn_tzdb.so` on Linux. It loads on demand, stays fixed for the lifetime of a process and can be replaced between restarts. Missing rules produce an explicit failure. A provider update must leave facts already stored with a timestamp intact.
 
@@ -278,15 +278,15 @@ The provider design uses `hn_tzdb.dll` on Windows and `libhn_tzdb.so` on Linux. 
 
 `hn_GetCurrentUTCDateAndTime()` and `hn_GetCurrentLocalDateAndTime()` each return one `TimestampTZ`. The UTC view has offset zero. The local view uses the numeric offset for the sampled instant. `hn_GetHNBuildTime()` describes the build.
 
-A wall clock can change while a program runs. The separate HN2 `ElapsedTimer` design measures monotonic elapsed Duration, with policies for including or excluding time spent suspended. It is distinct from the HN1 clock functions.
+A wall clock can change while a program runs. The proposed `ElapsedTimer` design measures monotonic elapsed Duration, with policies for including or excluding time spent suspended. It is distinct from the HN clock functions.
 
 ## 11. SQL, persistence, and interoperability
 
-HN1 provides in-memory Cursor fields and ordinary [Local SQL projection](HarbourNova_Local_SQL_Developer_Overview.md) for all six types. Their field codes are `D`, `TM`, `DT`, `DTZ`, `DUR` and `ITV` respectively for Date, Time, Timestamp, TimestampTZ, Duration and Interval. Projection preserves the native value, including NULL state and recorded timestamp information.
+HN provides in-memory Cursor fields and ordinary [Local SQL projection](HarbourNova_Local_SQL_Developer_Overview.md) for all six types. Their field codes are `D`, `TM`, `DT`, `DTZ`, `DUR` and `ITV` respectively for Date, Time, Timestamp, TimestampTZ, Duration and Interval. Projection preserves the native value, including NULL state and recorded timestamp information.
 
 Each SQL operator has its own type support. Field storage alone gives no guarantee that a predicate, grouping operation, sort or aggregate accepts that type. When comparing resolved timestamps by instant, two differently recorded representations may compare equal. A result that retains a representative must preserve its complete original value.
 
-The HN2 integration design allows one logical timestamp to span several backend fields. For example, a mapping for the logical field `OccurredAt` could use these three columns from an existing PostgreSQL table. The mapping preserves their physical names.
+The planned integration allows one logical timestamp to span several backend fields. For example, a mapping for the logical field `OccurredAt` could use these three columns from an existing PostgreSQL table. The mapping preserves their physical names.
 
 ```sql
 occurred_at              timestamptz,
@@ -296,7 +296,7 @@ occurred_zone_name       text
 
 The schema must explicitly describe companion fields. PostgreSQL `timestamptz` alone cannot recover the original offset or named zone; importing only it is an intentionally **lossy** mapping. Correct reconstruction of a fully preserved `TimestampTZ` also requires its fractional precision and any naming-system provenance. PostgreSQL's native timestamp precision is narrower than HN's nanoseconds, and full-range interoperability needs separate checks.
 
-The HN2 design specifies a versioned lossless binary representation for all six types. A backend mapping must also define how it handles missing companion fields, NULLs and differences in precision. A display string alone cannot carry all of these distinctions.
+The planned extension specifies a versioned lossless binary representation for all six types. A backend mapping must also define how it handles missing companion fields, NULLs and differences in precision. A display string alone cannot carry all of these distinctions.
 
 ## 12. Returned errors and exceptions
 
@@ -314,4 +314,4 @@ A call with two results cannot serve as an ordinary scalar expression. Receive b
 
 ---
 
-*This article distinguishes the HN1 language design from the HN2 extensions. The selected toolchain determines the capabilities available to an application.*
+*This article distinguishes the current language design from the planned extensions. The selected toolchain determines the capabilities available to an application.*

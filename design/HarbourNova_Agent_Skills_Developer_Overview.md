@@ -8,9 +8,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 *Giving AI development agents the knowledge of HarbourNova they need to design, write, build, debug, and maintain real applications.*
 
-**Developer overview — updated December 18, 2026**
+**Developer overview — updated December 19, 2026**
 
-> **Scope:** This article describes the official HarbourNova Agent Skills design for HN1. It explains how application developers can give their preferred AI development environment release-specific HN knowledge, how that knowledge is organized and distributed, and how it can be used throughout an application's development lifecycle.
+> **Scope:** This article describes the official HarbourNova Agent Skills design for HN. It explains how application developers can give their preferred AI development environment release-specific HN knowledge, how that knowledge is organized and distributed, and how it can be used throughout an application's development lifecycle.
 
 ## Why I want HarbourNova to include Agent Skills
 
@@ -83,13 +83,13 @@ These are knowledge areas, not a list of capabilities guaranteed to exist in eve
 
 The API material includes more than a collection of function names. When an agent selects a function or native member, it needs to know the accepted parameters, result count and types, applicable defaults, receiver, member kind, and relevant error and ownership behavior. A property is not interchangeable with a method simply because they have similar names.
 
-Consider a change to an invoice calculation. The agent needs the application's declaration for `p_nBalance` and the HN release's [Number contract](HarbourNova_HN1_Number_Data_Type.md) for the remaining operations.
+Consider a change to an invoice calculation. The agent needs the application's declaration for `p_nBalance` and the HN release's [Number contract](HarbourNova_Number_Data_Type.md) for the remaining operations.
 
 ```harbour
 local l_nAmount Number := l_oInvoice:p_nBalance:!Abs():!Round(2)
 ```
 
-The first `:` selects an application property. Each `:!` calls a native method on the preceding Number. A change in punctuation can select a different operation even when both spellings are valid. An application can, for example, declare its own `ClassName` while `:!ClassName` still reports the object's runtime class. The [classes overview](HarbourNova_HN1_Classes.md#application-and-native-members) explains how HN keeps the two meanings separate.
+The first `:` selects an application property. Each `:!` calls a native method on the preceding Number. A change in punctuation can select a different operation even when both spellings are valid. An application can, for example, declare its own `ClassName` while `:!ClassName` still reports the object's runtime class. The [classes overview](HarbourNova_Classes.md#application-and-native-members) explains how HN keeps the two meanings separate.
 
 ## Why the skill is part of the HarbourNova release
 
@@ -397,8 +397,8 @@ I see this as one of the most promising ways to develop HarbourNova applications
 - [Building HarbourNova applications: hnmake, projects, and editor integration](HarbourNova_Build_Toolset_Developer_Overview.md)
 - [Testing HarbourNova: HNTest, hnmake, and dependable results](HarbourNova_HNTest_Developer_Overview.md)
 - [Multiple return values in HarbourNova](HarbourNova_Multiple_Returns_Developer_Overview.md)
-- [HN1 Number datatype](HarbourNova_HN1_Number_Data_Type.md)
-- [HN1 temporal datatypes](HarbourNova_HN1_Temporal_Data_Types_Developer_Overview.md)
+- [HN Number datatype](HarbourNova_Number_Data_Type.md)
+- [HN temporal datatypes](HarbourNova_Temporal_Data_Types_Developer_Overview.md)
 - [Local SQL in HarbourNova](HarbourNova_Local_SQL_Developer_Overview.md)
 - [Agent Skills specification](https://agentskills.io/specification)
 - [OpenAI Codex skills](https://developers.openai.com/codex/skills)

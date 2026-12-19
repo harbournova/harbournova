@@ -6,9 +6,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # Multiple return values in HarbourNova: returning related results together
 
-**Developer overview of HN1 multiple returns and matching-target assignment — updated December 18, 2026**
+**Developer overview of HN multiple returns and matching-target assignment — updated December 19, 2026**
 
-> This article covers functions, application methods, saved Callables and native APIs with a fixed result list. The examples use a stock allocation service and the HN1 date parser.
+> This article covers functions, application methods, saved Callables and native APIs with a fixed result list. The examples use a stock allocation service and the HN date parser.
 
 An application operation often produces more than one useful answer. Allocating stock produces an allocated quantity and a backordered quantity. A lookup can produce a found/not-found indication together with the requested information. A validation operation can produce a usable value or structured information explaining why it could not produce one.
 
@@ -91,7 +91,7 @@ An ordinary function without a result annotation retains its single-result behav
 | `function Name(...) returns Text` | One result checked against the Text result contract. |
 | `function Name(...) returns (Integer,Text)` | Two ordered results with separate contracts. |
 
-HN1 supports **2 through 256 positions** in a multiple-result declaration. The upper limit is a language implementation limit, not a recommendation for API design.
+HN supports **2 through 256 positions** in a multiple-result declaration. The upper limit is a language implementation limit, not a recommendation for API design.
 
 The canonical single-result form has no surrounding result-list parentheses: write `returns Text`, not `returns (Text)`. An empty result list is also invalid. This feature introduces neither a zero-result tuple nor a new void-return form.
 
@@ -145,7 +145,7 @@ It needs an explicit `returns (Integer,Text)` clause. The same requirement appli
 
 NULL occupies a result position just as another value does. It neither removes that position nor shifts later results to the left.
 
-In HN1, source-level `returns` annotations admit NULL. For example, `returns (Integer,Text)` declares two result positions, either of which may contain NULL. Each receiving variable still applies its own type and value constraints.
+In HN, source-level `returns` annotations admit NULL. For example, `returns (Integer,Text)` declares two result positions, either of which may contain NULL. Each receiving variable still applies its own type and value constraints.
 
 Here is a small lookup example. The helper recognizes one warehouse so that both outcomes are visible without requiring a database or another API:
 
@@ -246,7 +246,7 @@ Each non-discard target must resolve to a distinct, writable ordinary HN variabl
 | A WorkArea field, such as `ListOfStock->Quantity`. | No. |
 | A nested or starred receiving pattern. | No. |
 
-An explicit reference parameter must ultimately name an eligible variable. Passing an indexed entry or field through a parameter cannot make it eligible. HN1 also excludes direct references to properties.
+An explicit reference parameter must ultimately name an eligible variable. Passing an indexed entry or field through a parameter cannot make it eligible. HN also excludes direct references to properties.
 
 If a result must eventually reach a property or indexed entry, first receive it into ordinary variables, then perform the required assignments explicitly. Those later assignments have their own validation and failure behavior; they do not become part of the original matching-target assignment's guarantee.
 
@@ -410,7 +410,7 @@ l_nAmount,l_cStatus := QuotedAmount()
 return NULL
 ```
 
-`hn_NewNumber()` accepts a numeric value. Here the literal `1.235` is already an exact [Number](HarbourNova_HN1_Number_Data_Type.md). The producer preserves its three decimal places. Only the destination rounds it to two. A precision or range failure in any position prevents all receiving writes.
+`hn_NewNumber()` accepts a numeric value. Here the literal `1.235` is already an exact [Number](HarbourNova_Number_Data_Type.md). The producer preserves its three decimal places. Only the destination rounds it to two. A precision or range failure in any position prevents all receiving writes.
 
 ### The precise failure guarantee
 
@@ -498,7 +498,7 @@ return NULL
 
 All three calls return `7` and `5`, in that order. The first call supplies named arguments in reverse order. HN drops the leading `par_` from caller-visible parameter names. Argument binding never changes result order.
 
-Both methods are [application members](HarbourNova_HN1_Classes.md#application-and-native-members), so the caller uses `:` with the object or the class. The `@` expression saves an instance method bound to `l_oService`. Its empty parentheses are part of the reference syntax. The Callable's `:Exec(12,7)` invocation supplies the arguments and delivers the same two results.
+Both methods are [application members](HarbourNova_Classes.md#application-and-native-members), so the caller uses `:` with the object or the class. The `@` expression saves an instance method bound to `l_oService`. Its empty parentheses are part of the reference syntax. The Callable's `:Exec(12,7)` invocation supplies the arguments and delivers the same two results.
 
 A declaration and its implementation must agree on count, order, types and constraints. An explicit override preserves the inherited result contract. A dynamically resolved positional call checks the actual target's result shape at execution. Named arguments require a known signature.
 
@@ -557,7 +557,7 @@ Multiple returns do not replace exceptions. A function that raises an exception 
 
 ### A native API with an Error result
 
-The [temporal API](HarbourNova_HN1_Temporal_Data_Types_Developer_Overview.md) provides a small test case. `hn_ParseDate()` takes invariant date text and returns `(Date,Error)`. The year 2027 has 28 days in February.
+The [temporal API](HarbourNova_Temporal_Data_Types_Developer_Overview.md) provides a small test case. `hn_ParseDate()` takes invariant date text and returns `(Date,Error)`. The year 2027 has 28 days in February.
 
 | Input | First result | Second result | `l_errDate:!IsNull` | `l_errDate:!IsNotNull` |
 | --- | --- | --- | --- | --- |
@@ -586,7 +586,7 @@ The Error occupies the second result position. Neither receiver needs `@`. For t
 
 Matching-target assignment receives the fixed results of **one top-level call**. Nested scalar calls and ordinary argument expressions remain useful within that call. The feature does not add general parallel assignment, variable swaps, Array unpacking, nested receiving patterns, variable-length native result lists, or a public tuple/result-bundle datatype.
 
-A saved Callable preserves the target's result contract. Saving a method changes when the caller supplies the arguments. It gives the caller no special permission to select only the first result. HN1 introduces no multiple-result CodeBlock declaration or automatic foreign-language tuple conversion here.
+A saved Callable preserves the target's result contract. Saving a method changes when the caller supplies the arguments. It gives the caller no special permission to select only the first result. HN introduces no multiple-result CodeBlock declaration or automatic foreign-language tuple conversion here.
 
 For an application API, document what every result position means, when it may be NULL, and which outcomes are normal returns versus exceptions. Keep small result lists stable and readable. When callers need a named, extensible value that they can retain or pass around as a unit, an object or collection remains a useful return type.
 

@@ -8,7 +8,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 *Portable bytecode, native compilation, source-level debugging, and the lifetime of dynamically loaded code.*
 
-**Developer overview — updated December 18, 2026**
+**Developer overview — updated December 19, 2026**
 
 ## Why use an HNB Module?
 
@@ -105,7 +105,7 @@ Both native paths use a platform C compiler and linker. The C compiler produces 
 | Shared library | `.so` | `.dll` and import library | Expose native functions through a C interface. |
 | HNB Module | `.hnb` | `.hnb` | Supply compiled HN code to a compatible host. |
 
-An HN static library also supplies information about its HN interface. The HN1 shared-library build target is C-only. A dynamically loaded HNB library exposes HN functions and classes through the HN module system. The [build toolset overview](HarbourNova_Build_Toolset_Developer_Overview.md) describes how projects combine native targets, packages, and resources.
+An HN static library also supplies information about its HN interface. The HN shared-library build target is C-only. A dynamically loaded HNB library exposes HN functions and classes through the HN module system. The [build toolset overview](HarbourNova_Build_Toolset_Developer_Overview.md) describes how projects combine native targets, packages, and resources.
 
 ## What the preprocessor contributes
 
@@ -323,7 +323,7 @@ endif
 
 The object itself identifies which `Add` to call, so `l_oTotal:Add(5)` needs no alias. The expression `@l_oTotal:Add()` saves the method bound to that object. The empty parentheses are part of the reference syntax. When `l_fnAddToTotal:Exec(2)` runs, it sees the current total of 15, even though the method was saved when the total was 10.
 
-The example uses `:` for the application method and `:!` for the native properties `ClassName` and `LibraryAlias`. The language uses the special form `:Exec(...)` to invoke a saved [Callable](HarbourNova_HN1_Classes.md#method-references-and-the-callable-datatype).
+The example uses `:` for the application method and `:!` for the native properties `ClassName` and `LibraryAlias`. The language uses the special form `:Exec(...)` to invoke a saved [Callable](HarbourNova_Classes.md#method-references-and-the-callable-datatype).
 
 ### Call a class method
 
@@ -343,7 +343,7 @@ else
 endif
 ```
 
-Here `FromPair` returns an object whose total is 12. The instance method then adds 3 to that object. A class method can also return a scalar or other declared results. The module's [class visibility and property access rules](HarbourNova_HN1_Classes.md) apply throughout.
+Here `FromPair` returns an object whose total is 12. The instance method then adds 3 to that object. A class method can also return a scalar or other declared results. The module's [class visibility and property access rules](HarbourNova_Classes.md) apply throughout.
 
 ## Loading and replacing code in a running application
 
@@ -418,7 +418,7 @@ These choices can coexist. A native application can contain functions compiled t
 ## Related reading
 
 - [Building HarbourNova applications](HarbourNova_Build_Toolset_Developer_Overview.md)
-- [Classes in HarbourNova 1](HarbourNova_HN1_Classes.md)
+- [Classes in HarbourNova](HarbourNova_Classes.md)
 - [Multiple return values in HarbourNova](HarbourNova_Multiple_Returns_Developer_Overview.md)
 - [Native performance and compiler optimization](HarbourNova_Post_Beta_Native_Performance_Developer_Overview.md)
 - [Browse the public HarbourNova design articles](.)

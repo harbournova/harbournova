@@ -8,9 +8,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 *How I organize testing of the language and its tools, how developers can understand the results, and how the architecture can support application testing later.*
 
-**Developer overview — November 21, 2026**
+**Developer overview — November 21, 2026. Terminology updated December 19, 2026.**
 
-> **Scope:** For HN1, I am concentrating the testing work on HarbourNova itself: its compiler, runtime, language features, and development tools. This article explains the testing architecture, its current development interfaces, and the reasoning behind it. General application-testing integration and browser-driven regression testing are future directions. The development source remains private; repository paths identify where material belongs and are not public download links.
+> **Scope:** For the initial release, I am concentrating the testing work on HarbourNova itself: its compiler, runtime, language features, and development tools. This article explains the testing architecture, its current development interfaces, and the reasoning behind it. General application-testing integration and browser-driven regression testing are future directions. The development source remains private; repository paths identify where material belongs and are not public download links.
 
 **Reading guide**
 
@@ -36,7 +36,7 @@ The objective is practical: a developer should be able to answer what was tested
 
 ## What is being tested?
 
-For the current HN1 work, the subject is the language implementation and its development environment.
+For the current work, the subject is the language implementation and its development environment.
 
 | Area | Examples of questions a test can answer |
 | --- | --- |
@@ -47,7 +47,7 @@ For the current HN1 work, the subject is the language implementation and its dev
 | **Build and development tools** | Are inputs and dependencies resolved correctly? Are stale products rejected? Are process outcomes and diagnostics preserved? |
 | **The testing infrastructure** | Does selection preserve required work? Do overlapping categories avoid duplicate dispatch? Are incomplete results kept separate from successful results? |
 
-Some checks exercise a small function. Others compile and run an HN program or combine the compiler, runtime, linker, and build tool. A sample application can therefore be a fixture for testing HN itself without making a general application-testing framework part of the HN1 scope.
+Some checks exercise a small function. Others compile and run an HN program or combine the compiler, runtime, linker, and build tool. A sample application can therefore be a fixture for testing HN itself without making a general application-testing framework part of the current scope.
 
 An important category is **negative testing**. A program containing an invalid declaration is useful when the expected result is a specific compiler rejection. Such a fixture passes when the required rejection is observed. An unrelated crash or arbitrary nonzero exit does not satisfy that expectation.
 
@@ -446,7 +446,7 @@ Existing Python controllers remain where they preserve accepted coverage or dire
 
 A new exception needs a concrete purpose, affected paths, runtime requirements, and a migration or retirement disposition. Bounded maintenance of an accepted controller is different from starting another general Python testing subsystem.
 
-My priority is completing HN1 with dependable coverage, removing redundant historical execution, and improving measured build and validation costs. Complete removal of the remaining Python testing dependency is a separate optional post-Beta effort.
+My priority is preparing HarbourNova for release with dependable coverage, removing redundant historical execution, and improving measured build and validation costs. Complete removal of the remaining Python testing dependency is a separate optional post-Beta effort.
 
 ### Adding a test means defining its contract
 
@@ -491,7 +491,7 @@ This publication gate is a future workflow integration. The testing components a
 
 ## Future application-oriented testing
 
-For HN1, my testing priority remains the compiler, runtime, and development tools. I also want the architecture to provide a useful foundation for application testing later.
+For the initial release, my testing priority remains the compiler, runtime, and development tools. I also want the architecture to provide a useful foundation for application testing later.
 
 The build system already supports a project `test_executable` target. `hnmake` can build that target, run it with declared arguments, working directory, and environment, and check expected process results. The test program supplies its behavioral assertions.
 
@@ -560,7 +560,7 @@ A future arrangement could let `hnmake` prepare the application, HNTest coordina
 
 New HN-owned orchestration and reporting should follow the Rust direction. HN remains appropriate for tests of HN application logic. An external browser tool can retain its established scripting environment; a Playwright integration could use its TypeScript runner without introducing new Python.
 
-These are future application-testing directions. They do not expand the immediate HN1 testing objective.
+These are future application-testing directions. They do not expand the immediate HN testing objective.
 
 ## Current boundaries and continued improvement
 
@@ -590,9 +590,9 @@ The following development paths identify the technical authorities behind this a
 
 - [Building HarbourNova applications: hnmake, projects, and editor integration](HarbourNova_Build_Toolset_Developer_Overview.md)
 - [Multiple return values](HarbourNova_Multiple_Returns_Developer_Overview.md)
-- [HN1 Number data type](HarbourNova_HN1_Number_Data_Type.md)
-- [HN1 Tensors](HarbourNova_Tensors_HN1_Developer_Article.md)
-- [HN1 temporal data types](HarbourNova_HN1_Temporal_Data_Types_Developer_Overview.md)
+- [HN Number data type](HarbourNova_Number_Data_Type.md)
+- [HN Tensors](HarbourNova_Tensors_Developer_Article.md)
+- [HN temporal data types](HarbourNova_Temporal_Data_Types_Developer_Overview.md)
 - [Local SQL](HarbourNova_Local_SQL_Developer_Overview.md)
 - [Post-Beta native performance direction](HarbourNova_Post_Beta_Native_Performance_Developer_Overview.md)
 - [Browse the public design articles](.)

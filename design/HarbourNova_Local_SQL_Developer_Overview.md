@@ -6,9 +6,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # Local SQL in HarbourNova: bringing SQL to application data
 
-**Developer overview of the HN1 Local SQL programming model — updated December 18, 2026**
+**Developer overview of the HN Local SQL programming model — updated December 19, 2026**
 
-> This overview covers HN1 Local SQL, including the design for sharing completed Cursors. It distinguishes the data a Cursor can store from the expressions Local SQL can evaluate. The cross-Task examples describe ownership and publication rules. Each handoff requires support for the value being transferred.
+> This overview covers HN Local SQL, including the design for sharing completed Cursors. It distinguishes the data a Cursor can store from the expressions Local SQL can evaluate. The cross-Task examples describe ownership and publication rules. Each handoff requires support for the value being transferred.
 
 Database servers are very good at selecting, joining, and summarizing the data they manage. Applications often need another step: combine results from several queries, add information from another system, apply application logic, and produce the dataset required by a report, screen, export, or web response.
 
@@ -86,7 +86,7 @@ A materialized SQL result is independent of its input WorkAreas. The receiving v
 
 ## Cursor access: private read/write or shared read-only
 
-The HN1 design gives an editable Cursor one owner, either Main or one Task. Once the owner publishes the completed Cursor, participating readers share a stable, read-only version.
+The HN design gives an editable Cursor one owner, either Main or one Task. Once the owner publishes the completed Cursor, participating readers share a stable, read-only version.
 
 | Cursor state | Who may read its data? | Who may change its data? |
 | --- | --- | --- |
@@ -241,7 +241,7 @@ A value's type and its original variable declaration are separate information. F
 
 ### NULL tests are written in SQL
 
-HN1 requires each supplied binding entry to contain a non-NULL native value, object reference, or callable reference. A missing referenced key or an entry containing NULL is an error detected before record processing. A query with no bindings can omit `hBindings` entirely.
+HN requires each supplied binding entry to contain a non-NULL native value, object reference, or callable reference. A missing referenced key or an entry containing NULL is an error detected before record processing. A query with no bindings can omit `hBindings` entirely.
 
 To select orders without a customer, write the condition directly:
 
@@ -544,13 +544,13 @@ A field and a native property can share a name. If the current record has a fiel
 ? l_waOrders:!RecordCount     // Total records in the bound Cursor
 ```
 
-Use `->` for a field of the current record and `:!` for a native member. Use `:` for [application members](HarbourNova_HN1_Classes.md#application-and-native-members), including a projected row property such as `l_aoCustomerOrders[1]:OrderId`. The colon that introduces a SQL binding inside a query has a separate meaning.
+Use `->` for a field of the current record and `:!` for a native member. Use `:` for [application members](HarbourNova_Classes.md#application-and-native-members), including a projected row property such as `l_aoCustomerOrders[1]:OrderId`. The colon that introduces a SQL binding inside a query has a separate meaning.
 
 A scan retains its original WorkArea. Selecting another view in the body leaves the continuation on the original view, which HN restores on iteration, completion or unwind. A valid empty Cursor executes the body zero times. A local that still contains NULL cannot supply a scan source.
 
 ### Ordinary SCAN and explicit PRESCAN
 
-Ordinary `SCAN ALL` uses the normal streaming traversal. HN1 also provides explicit `SCAN PRESCAN` behavior for work that needs its record membership and visit order established before the body begins.
+Ordinary `SCAN ALL` uses the normal streaming traversal. HN also provides explicit `SCAN PRESCAN` behavior for work that needs its record membership and visit order established before the body begins.
 
 PRESCAN prepares the ordered record identities, evaluates its preparation predicates, and then executes the body against that prepared sequence. For an editable private Cursor, body operations may change field values without changing the prepared membership or order. For a published Cursor, its data already remains unchanged for the lifetime of that published version.
 
@@ -888,7 +888,7 @@ PostgreSQL distinguishes exact `numeric` values from approximate floating-point 
 
 The same principle applies to identifiers. A key should retain its exact value throughout retrieval, local storage, comparison, and joining. It should not depend on the accidental precision of an intermediate representation.
 
-A Cursor can store an exact [Number](HarbourNova_HN1_Number_Data_Type.md) with precision from 1 to 1000 and a signed scale from −1000 to 1000. A negative scale rounds to the left of the decimal point. The field description carries both values.
+A Cursor can store an exact [Number](HarbourNova_Number_Data_Type.md) with precision from 1 to 1000 and a signed scale from −1000 to 1000. A negative scale rounds to the left of the decimal point. The field description carries both values.
 
 Check the SQL operator separately. The Local SQL numeric evaluator covers the Integer and Float subset and uses Float for division. Decimal SQL expressions and the `SUM` and `AVG` aggregates remain separate work. Where exactness matters, keep the calculation in HN Number arithmetic or use a suitable exact backend operation.
 
@@ -896,9 +896,9 @@ Check the SQL operator separately. The Local SQL numeric evaluator covers the In
 
 Local SQL preserves NULL values retrieved from a backend, produced by an outer join, or returned by a nullable expression. Its three-valued logic allows a comparison involving NULL to be unknown; `WHERE` and `HAVING` retain rows for which the condition is true. Use `IS NULL` or `IS NOT NULL` to test for missing values, rather than `= NULL` or `<> NULL`. Preserving NULL prevents an unknown value from being mistaken for an actual zero, false, or empty Text value. See [PostgreSQL's comparison semantics](https://www.postgresql.org/docs/18/functions-comparison.html).
 
-This SQL behavior is distinct from the HN1 rule that input binding entries themselves must be non-NULL. A nullable source column retains its declared type even when every stored value is NULL, and a named result WorkArea retains its schema when no rows match.
+This SQL behavior is distinct from the HN rule that input binding entries themselves must be non-NULL. A nullable source column retains its declared type even when every stored value is NULL, and a named result WorkArea retains its schema when no rows match.
 
-In-memory Cursors support all six [temporal types](HarbourNova_HN1_Temporal_Data_Types_Developer_Overview.md). An ordinary projection preserves a temporal field and its NULL state. Temporal arithmetic, grouping and specialized functions each need their own SQL support.
+In-memory Cursors support all six [temporal types](HarbourNova_Temporal_Data_Types_Developer_Overview.md). An ordinary projection preserves a temporal field and its NULL state. Temporal arithmetic, grouping and specialized functions each need their own SQL support.
 
 An adapter can preserve only the information supplied by the source. For example, PostgreSQL `timestamptz` does not retain the originally entered time-zone name. See [PostgreSQL's date/time types](https://www.postgresql.org/docs/18/datatype-datetime.html).
 
